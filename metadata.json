@@ -1,0 +1,6 @@
+{
+  "name": "StockBook",
+  "description": "Installable daily showroom stock count register with Display, Box, Tray, Transfer, Repair quick-sum cells, OD checklist, day-over-day comparison, and cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

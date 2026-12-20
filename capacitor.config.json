@@ -1,0 +1,8 @@
+{
+  "appId": "com.stockbook.register",
+  "appName": "StockBook",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

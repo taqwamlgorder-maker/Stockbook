@@ -1,0 +1,141 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private owner profile storing authenticated account metadata for StockBook.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the account owner."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "User display name shown in account settings."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "User email address isolated to owner-only reads."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "updatedAt"]
+    },
+    "CategorySettings": {
+      "title": "CategorySettings",
+      "description": "User-configured shop name and ordered stock register category rows.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "shopName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Showroom or business title shown on exports and summaries."
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list (max 30) of stock category definitions with code, label, and active flag."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were last updated."
+        }
+      },
+      "required": ["ownerId", "shopName", "items", "updatedAt"]
+    },
+    "DailyCount": {
+      "title": "DailyCount",
+      "description": "One daily physical stock count register page containing category batch expressions, computed totals, and OD checklist items.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "dateKey": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "ISO date key matching the document ID."
+        },
+        "dayLabel": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Weekday label for the register header."
+        },
+        "entries": {
+          "type": "object",
+          "description": "Map keyed by category code holding display, box, tray, transfer, repair expressions and computed totals (max 30 categories)."
+        },
+        "odItems": {
+          "type": "array",
+          "description": "Bounded list (max 40) of OD checklist items with code, qty, note, and checked boolean."
+        },
+        "stockIn": {
+          "type": "array",
+          "description": "Bounded list (max 60) of incoming stock rows for the day with id, code, qtyExpr, qty, and source."
+        },
+        "grandTotal": {
+          "type": "number",
+          "description": "Sum of all category totals for the day."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional register remark or closing note."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest save."
+        }
+      },
+      "required": [
+        "ownerId",
+        "dateKey",
+        "dayLabel",
+        "entries",
+        "odItems",
+        "grandTotal",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Owner-only private user profile document."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "CategorySettings" },
+      "description": "Owner-only showroom preferences and category row list (document ID: categories)."
+    },
+    "/users/{userId}/dailyCounts/{dateKey}": {
+      "schema": { "$ref": "DailyCount" },
+      "description": "Owner-only daily physical stock count records indexed by YYYY-MM-DD."
+    }
+  }
+}
