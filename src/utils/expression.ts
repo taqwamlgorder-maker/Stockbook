@@ -171,7 +171,7 @@ export function buildSummaryText(
   shopName: string,
   prevRecord?: DailyCountRecord | null,
 ): string {
-  const title = shopName.trim() ? shopName.trim() : 'StockBook';
+  const title = shopName.trim() ? shopName.trim() : 'Taqwa Stock by AKTK';
   const lines: string[] = [
     `*${title} — Daily Stock Count*`,
     `Date: ${formatShortDate(record.dateKey)} (${record.dayLabel})`,
@@ -189,9 +189,11 @@ export function buildSummaryText(
     const prevRowTotal = prevRecord && typeof prevTotal === 'number' ? prevTotal + prevIn : null;
     const diffText =
       prevRowTotal !== null
-        ? rowTotal - prevRowTotal === 0
+        ? prevRowTotal - rowTotal === 0
           ? ' (=)'
-          : ` (${rowTotal - prevRowTotal > 0 ? '+' : ''}${rowTotal - prevRowTotal})`
+          : prevRowTotal - rowTotal > 0
+            ? ` (Sell ${prevRowTotal - rowTotal})`
+            : ` (+${rowTotal - prevRowTotal})`
         : '';
     const parts: string[] = [];
     if (e.display > 0) parts.push(`Disp ${e.display}`);

@@ -47,17 +47,17 @@ export function OdChecklist({ items, categories, onChange }: OdChecklistProps) {
   const checkedCount = items.filter((it) => it.checked).length;
 
   return (
-    <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5">
+    <div className="bg-white border border-[#E9E5F5] rounded-2xl p-4 sm:p-5">
       <div className="flex items-baseline justify-between gap-3 mb-4">
         <div>
-          <h2 className="text-base font-semibold text-[#0F172A]">Order List</h2>
+          <h2 className="text-base font-semibold text-[#1E1B4B]">Order List</h2>
           {items.length > 0 && (
-            <p className="text-xs text-[#475569] mt-0.5">
+            <p className="text-xs text-[#5B5675] mt-0.5">
               {checkedCount} of {items.length} checked
             </p>
           )}
         </div>
-        <span className="text-xs font-mono tabular-nums text-[#475569]">
+        <span className="text-xs font-mono tabular-nums text-[#5B5675]">
           {items.length}/{LIMITS.OD_ITEMS_MAX}
         </span>
       </div>
@@ -71,7 +71,7 @@ export function OdChecklist({ items, categories, onChange }: OdChecklistProps) {
           list="stockbook-od-codes"
           placeholder="Code"
           aria-label="OD item code"
-          className="min-h-[44px] px-3 rounded-xl border border-[#E2E8F0] bg-[#F1F5F9] text-sm font-mono uppercase text-[#0F172A] placeholder:text-[#8A92A3] placeholder:normal-case focus:outline-none focus:bg-white focus:border-[#1D4ED8]"
+          className="min-h-[44px] px-3 rounded-xl border border-[#E9E5F5] bg-[#FAFAFF] text-sm font-mono uppercase text-[#1E1B4B] placeholder:text-[#8A92A3] placeholder:normal-case focus:outline-none focus:bg-white focus:border-[#7C3AED]"
         />
         <datalist id="stockbook-od-codes">
           {categories.map((c) => (
@@ -85,13 +85,13 @@ export function OdChecklist({ items, categories, onChange }: OdChecklistProps) {
           onChange={(e) => setQty(e.target.value.slice(0, 16))}
           placeholder="Qty"
           aria-label="OD quantity"
-          className="min-h-[44px] px-3 rounded-xl border border-[#E2E8F0] bg-[#F1F5F9] text-sm font-mono text-right text-[#0F172A] placeholder:text-[#8A92A3] focus:outline-none focus:bg-white focus:border-[#1D4ED8]"
+          className="min-h-[44px] px-3 rounded-xl border border-[#E9E5F5] bg-[#FAFAFF] text-sm font-mono text-right text-[#1E1B4B] placeholder:text-[#8A92A3] focus:outline-none focus:bg-white focus:border-[#7C3AED]"
         />
         <button
           type="submit"
           disabled={!code.trim() || items.length >= LIMITS.OD_ITEMS_MAX}
           aria-label="Add OD item"
-          className="min-h-[44px] min-w-[44px] rounded-xl bg-[#0F172A] text-white flex items-center justify-center hover:bg-[#1E293B] disabled:opacity-40 transition-colors cursor-pointer"
+          className="min-h-[44px] min-w-[44px] rounded-xl bg-[#1E1B4B] text-white flex items-center justify-center hover:bg-[#312E81] disabled:opacity-40 transition-colors cursor-pointer"
         >
           <Plus className="w-5 h-5" />
         </button>
@@ -103,16 +103,16 @@ export function OdChecklist({ items, categories, onChange }: OdChecklistProps) {
         onChange={(e) => setNote(e.target.value.slice(0, LIMITS.OD_NOTE_MAX))}
         placeholder="Note"
         aria-label="OD note"
-        className="w-full min-h-[40px] px-3 mb-4 rounded-xl border border-[#E2E8F0] bg-white text-xs text-[#0F172A] placeholder:text-[#8A92A3] focus:outline-none focus:border-[#1D4ED8]"
+        className="w-full min-h-[40px] px-3 mb-4 rounded-xl border border-[#E9E5F5] bg-white text-xs text-[#1E1B4B] placeholder:text-[#8A92A3] focus:outline-none focus:border-[#7C3AED]"
       />
 
       {/* List */}
       {items.length === 0 ? (
-        <div className="py-5 text-center text-xs text-[#8A92A3] border-t border-[#E2E8F0]">
+        <div className="py-5 text-center text-xs text-[#8A92A3] border-t border-[#E9E5F5]">
           No entries
         </div>
       ) : (
-        <ul className="divide-y divide-[#E2E8F0] border-t border-[#E2E8F0]">
+        <ul className="divide-y divide-[#E9E5F5] border-t border-[#E9E5F5]">
           {items.map((item) => (
             <li key={item.id} className="flex items-center gap-3 py-2.5">
               <button
@@ -121,8 +121,8 @@ export function OdChecklist({ items, categories, onChange }: OdChecklistProps) {
                 aria-label={`Mark ${item.code} as ${item.checked ? 'unchecked' : 'checked'}`}
                 className={`min-w-[36px] min-h-[36px] rounded-lg border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
                   item.checked
-                    ? 'bg-[#0F172A] border-[#0F172A] text-white'
-                    : 'bg-white border-[#D1D5DB] text-transparent hover:border-[#1D4ED8]'
+                    ? 'bg-[#1E1B4B] border-[#1E1B4B] text-white'
+                    : 'bg-white border-[#D1D5DB] text-transparent hover:border-[#7C3AED]'
                 }`}
               >
                 <Check className="w-4 h-4" />
@@ -131,7 +131,7 @@ export function OdChecklist({ items, categories, onChange }: OdChecklistProps) {
                 <div className="flex items-center gap-2">
                   <span
                     className={`font-mono text-lg font-bold tracking-tight ${
-                      item.checked ? 'text-[#475569] line-through' : 'text-[#0F172A]'
+                      item.checked ? 'text-[#5B5675] line-through' : 'text-[#1E1B4B]'
                     }`}
                   >
                     {item.code}
@@ -142,11 +142,11 @@ export function OdChecklist({ items, categories, onChange }: OdChecklistProps) {
                     value={item.qty}
                     onChange={(e) => updateQty(item.id, e.target.value)}
                     aria-label={`Quantity for ${item.code}`}
-                    className="w-20 px-2 py-0.5 rounded-md border border-transparent hover:border-[#E2E8F0] focus:border-[#1D4ED8] focus:outline-none bg-transparent font-mono tabular-nums text-lg font-bold text-[#0F172A]"
+                    className="w-20 px-2 py-0.5 rounded-md border border-transparent hover:border-[#E9E5F5] focus:border-[#7C3AED] focus:outline-none bg-transparent font-mono tabular-nums text-lg font-bold text-[#1E1B4B]"
                   />
                 </div>
                 {item.note && (
-                  <p className="text-xs text-[#475569] truncate mt-0.5">{item.note}</p>
+                  <p className="text-xs text-[#5B5675] truncate mt-0.5">{item.note}</p>
                 )}
               </div>
               <button

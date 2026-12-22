@@ -15,11 +15,11 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'StockBook — Daily Stock Register',
-          short_name: 'StockBook',
+          name: 'Taqwa Stock by AKTK',
+          short_name: 'Taqwa Stock',
           description: 'Fast daily showroom stock counting ledger with quick batch sums, OD checklist, history, and cloud sync.',
-          theme_color: '#0F172A',
-          background_color: '#F1F5F9',
+          theme_color: '#6D28D9',
+          background_color: '#FAFAFF',
           display: 'standalone',
           orientation: 'portrait-primary',
           start_url: '/',
@@ -46,6 +46,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {

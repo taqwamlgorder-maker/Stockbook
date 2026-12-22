@@ -53,17 +53,17 @@ export function StockInTable({ items, categories, onChange }: StockInTableProps)
   };
 
   return (
-    <section className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden">
-      <div className="px-4 sm:px-5 py-3.5 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
+    <section className="bg-white border border-[#E9E5F5] rounded-2xl overflow-hidden">
+      <div className="px-4 sm:px-5 py-3.5 border-b border-[#E9E5F5] flex items-center justify-between gap-3">
         <div className="flex items-baseline gap-2.5">
-          <h2 className="text-base font-semibold text-[#0F172A]">Stock In</h2>
+          <h2 className="text-base font-semibold text-[#1E1B4B]">Stock In</h2>
           {totals.total > 0 && (
             <span className="font-mono tabular-nums text-sm font-bold text-[#047857]">
               +{totals.total}
             </span>
           )}
         </div>
-        <span className="text-xs font-mono tabular-nums text-[#475569]">
+        <span className="text-xs font-mono tabular-nums text-[#5B5675]">
           {items.length}/{LIMITS.STOCK_IN_MAX}
         </span>
       </div>
@@ -71,7 +71,7 @@ export function StockInTable({ items, categories, onChange }: StockInTableProps)
       {/* Quick Add Row */}
       <form
         onSubmit={handleAdd}
-        className="p-3 sm:px-4 bg-[#F1F5F9] border-b border-[#E2E8F0] grid grid-cols-[88px_84px_1fr_44px] sm:grid-cols-[110px_110px_1fr_44px] gap-2"
+        className="p-3 sm:px-4 bg-[#FAFAFF] border-b border-[#E9E5F5] grid grid-cols-[88px_84px_1fr_44px] sm:grid-cols-[110px_110px_1fr_44px] gap-2"
       >
         <input
           type="text"
@@ -80,7 +80,7 @@ export function StockInTable({ items, categories, onChange }: StockInTableProps)
           list="stockbook-in-codes"
           placeholder="Item"
           aria-label="Stock in item code"
-          className="min-h-[44px] px-3 rounded-xl border border-[#E2E8F0] bg-white text-sm font-mono uppercase text-[#0F172A] placeholder:text-[#8A92A3] placeholder:normal-case focus:outline-none focus:border-[#1D4ED8]"
+          className="min-h-[44px] px-3 rounded-xl border border-[#E9E5F5] bg-white text-sm font-mono uppercase text-[#1E1B4B] placeholder:text-[#8A92A3] placeholder:normal-case focus:outline-none focus:border-[#7C3AED]"
         />
         <datalist id="stockbook-in-codes">
           {categories.map((c) => (
@@ -97,7 +97,7 @@ export function StockInTable({ items, categories, onChange }: StockInTableProps)
           }
           placeholder="Qty"
           aria-label="Stock in quantity"
-          className="min-h-[44px] px-3 rounded-xl border border-[#E2E8F0] bg-white text-sm font-mono text-right text-[#0F172A] placeholder:text-[#8A92A3] focus:outline-none focus:border-[#1D4ED8]"
+          className="min-h-[44px] px-3 rounded-xl border border-[#E9E5F5] bg-white text-sm font-mono text-right text-[#1E1B4B] placeholder:text-[#8A92A3] focus:outline-none focus:border-[#7C3AED]"
         />
 
         <input
@@ -106,7 +106,7 @@ export function StockInTable({ items, categories, onChange }: StockInTableProps)
           onChange={(e) => setSource(e.target.value.slice(0, LIMITS.STOCK_IN_SOURCE_MAX))}
           placeholder="From"
           aria-label="Stock in source"
-          className="min-h-[44px] px-3 rounded-xl border border-[#E2E8F0] bg-white text-sm text-[#0F172A] placeholder:text-[#8A92A3] focus:outline-none focus:border-[#1D4ED8]"
+          className="min-h-[44px] px-3 rounded-xl border border-[#E9E5F5] bg-white text-sm text-[#1E1B4B] placeholder:text-[#8A92A3] focus:outline-none focus:border-[#7C3AED]"
         />
 
         <button
@@ -117,7 +117,7 @@ export function StockInTable({ items, categories, onChange }: StockInTableProps)
             items.length >= LIMITS.STOCK_IN_MAX
           }
           aria-label="Add incoming stock"
-          className="min-h-[44px] min-w-[44px] rounded-xl bg-[#0F172A] text-white flex items-center justify-center hover:bg-[#1E293B] disabled:opacity-40 transition-colors cursor-pointer"
+          className="min-h-[44px] min-w-[44px] rounded-xl bg-[#1E1B4B] text-white flex items-center justify-center hover:bg-[#312E81] disabled:opacity-40 transition-colors cursor-pointer"
         >
           <Plus className="w-5 h-5" />
         </button>
@@ -131,20 +131,20 @@ export function StockInTable({ items, categories, onChange }: StockInTableProps)
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
               <thead>
-                <tr className="border-b border-[#E2E8F0] text-[11px] font-semibold text-[#475569]">
+                <tr className="border-b border-[#E9E5F5] text-[11px] font-semibold text-[#5B5675]">
                   <th className="text-left px-4 py-2.5 whitespace-nowrap">Item</th>
                   <th className="text-left px-3 py-2.5 whitespace-nowrap">From</th>
                   <th className="text-right px-3 py-2.5 whitespace-nowrap">Qty</th>
                   <th className="w-12 px-2 py-2.5" aria-label="Action" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E2E8F0]">
+              <tbody className="divide-y divide-[#E9E5F5]">
                 {items.map((item) => {
                   const parsed = parseBatchExpression(item.qtyExpr);
                   const hasMulti = parsed.terms.length > 1;
                   return (
                     <tr key={item.id} className="hover:bg-[#FAFBFD] transition-colors">
-                      <td className="px-4 py-2 font-mono text-sm font-semibold text-[#0F172A] whitespace-nowrap">
+                      <td className="px-4 py-2 font-mono text-sm font-semibold text-[#1E1B4B] whitespace-nowrap">
                         {item.code}
                       </td>
                       <td className="px-3 py-1.5 min-w-[120px]">
@@ -154,13 +154,13 @@ export function StockInTable({ items, categories, onChange }: StockInTableProps)
                           onChange={(e) => handleUpdateSource(item.id, e.target.value)}
                           placeholder="—"
                           aria-label={`Source for ${item.code}`}
-                          className="w-full min-h-[34px] px-2 rounded-lg border border-transparent hover:border-[#E2E8F0] focus:border-[#1D4ED8] focus:outline-none bg-transparent text-sm text-[#475569] focus:text-[#0F172A]"
+                          className="w-full min-h-[34px] px-2 rounded-lg border border-transparent hover:border-[#E9E5F5] focus:border-[#7C3AED] focus:outline-none bg-transparent text-sm text-[#5B5675] focus:text-[#1E1B4B]"
                         />
                       </td>
                       <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                         <div className="text-sm font-semibold text-[#047857]">+{item.qty}</div>
                         {hasMulti && (
-                          <div className="text-[10px] text-[#475569]">
+                          <div className="text-[10px] text-[#5B5675]">
                             {parsed.terms.join('+')}
                           </div>
                         )}
@@ -183,15 +183,15 @@ export function StockInTable({ items, categories, onChange }: StockInTableProps)
           </div>
 
           {summaryCodes.length > 0 && (
-            <div className="px-4 py-2.5 bg-[#F1F5F9] border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#475569]">
+            <div className="px-4 py-2.5 bg-[#FAFAFF] border-t border-[#E9E5F5] flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#5B5675]">
                 {summaryCodes.map((c) => (
                   <span key={c}>
                     {c} <strong className="text-[#047857]">+{totals.byCode[c]}</strong>
                   </span>
                 ))}
               </div>
-              <span className="font-bold text-[#0F172A]">
+              <span className="font-bold text-[#1E1B4B]">
                 Total +{totals.total}
               </span>
             </div>

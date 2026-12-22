@@ -1,8 +1,11 @@
 {
   "appId": "com.stockbook.register",
-  "appName": "StockBook",
+  "appName": "Taqwa Stock",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#FFFFFF"
   }
 }

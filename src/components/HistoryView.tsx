@@ -9,7 +9,6 @@ interface HistoryViewProps {
   onOpenDate: (dateKey: string) => void;
   onShareDate: (record: DailyCountRecord) => void;
   onDeleteDate: (dateKey: string) => void;
-  onLoadSample: () => void;
 }
 
 export function HistoryView({
@@ -18,7 +17,6 @@ export function HistoryView({
   onOpenDate,
   onShareDate,
   onDeleteDate,
-  onLoadSample,
 }: HistoryViewProps) {
   const [search, setSearch] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -43,23 +41,14 @@ export function HistoryView({
 
   if (sortedList.length === 0) {
     return (
-      <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 sm:p-12 text-center">
-        <div className="w-12 h-12 mx-auto rounded-2xl bg-[#EFF6FF] text-[#1E40AF] flex items-center justify-center mb-4">
+      <div className="bg-white border border-[#E9E5F5] rounded-2xl p-8 sm:p-12 text-center">
+        <div className="w-12 h-12 mx-auto rounded-2xl bg-[#F5F3FF] text-[#6D28D9] flex items-center justify-center mb-4">
           <CalendarDays className="w-6 h-6" />
         </div>
-        <h2 className="text-lg font-semibold text-[#0F172A] mb-1">No saved days yet</h2>
-        <p className="text-sm text-[#475569] max-w-sm mx-auto mb-6">
-          Save your first daily count from the Today tab, or load the 19/12/26 notebook example to preview the register.
+        <h2 className="text-lg font-semibold text-[#1E1B4B] mb-1">No saved days yet</h2>
+        <p className="text-sm text-[#5B5675] max-w-sm mx-auto">
+          Enter your first daily count from the Today tab to see it here.
         </p>
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={onLoadSample}
-            className="min-h-[44px] px-5 rounded-xl bg-[#0F172A] text-white text-sm font-medium hover:bg-[#1E293B] transition-colors cursor-pointer"
-          >
-            Load 19/12/26 Sample
-          </button>
-        </div>
       </div>
     );
   }
@@ -68,8 +57,8 @@ export function HistoryView({
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold text-[#0F172A]">Register History</h2>
-          <p className="text-xs text-[#475569] mt-0.5">
+          <h2 className="text-xl font-semibold text-[#1E1B4B]">Register History</h2>
+          <p className="text-xs text-[#5B5675] mt-0.5">
             {sortedList.length} {sortedList.length === 1 ? 'saved day' : 'saved days'} · Latest first
           </p>
         </div>
@@ -81,17 +70,17 @@ export function HistoryView({
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter date, day, or note"
             aria-label="Filter register history"
-            className="w-full min-h-[44px] pl-10 pr-3 rounded-xl border border-[#E2E8F0] bg-white text-sm text-[#0F172A] placeholder:text-[#8A92A3] focus:outline-none focus:border-[#1D4ED8]"
+            className="w-full min-h-[44px] pl-10 pr-3 rounded-xl border border-[#E9E5F5] bg-white text-sm text-[#1E1B4B] placeholder:text-[#8A92A3] focus:outline-none focus:border-[#7C3AED]"
           />
         </div>
       </div>
 
       {filteredList.length === 0 ? (
-        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 text-center text-sm text-[#475569]">
+        <div className="bg-white border border-[#E9E5F5] rounded-2xl p-8 text-center text-sm text-[#5B5675]">
           No days match &ldquo;{search}&rdquo;.
         </div>
       ) : (
-        <div className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden divide-y divide-[#E2E8F0]">
+        <div className="bg-white border border-[#E9E5F5] rounded-2xl overflow-hidden divide-y divide-[#E9E5F5]">
           {filteredList.map((rec) => {
             const fullIdx = sortedList.findIndex((item) => item.dateKey === rec.dateKey);
             const prevRec = fullIdx >= 0 && fullIdx + 1 < sortedList.length ? sortedList[fullIdx + 1] : null;
@@ -109,10 +98,10 @@ export function HistoryView({
                     className="text-left min-w-0 flex-1 group cursor-pointer"
                   >
                     <div className="flex items-baseline gap-2 flex-wrap">
-                      <span className="font-mono text-base font-semibold text-[#0F172A] group-hover:text-[#1E40AF] transition-colors">
+                      <span className="font-mono text-base font-semibold text-[#1E1B4B] group-hover:text-[#6D28D9] transition-colors">
                         {formatShortDate(rec.dateKey)}
                       </span>
-                      <span className="text-sm text-[#475569]">{rec.dayLabel}</span>
+                      <span className="text-sm text-[#5B5675]">{rec.dayLabel}</span>
                       {(() => {
                         const inTotal = computeStockInTotals(rec.stockIn).total;
                         return inTotal > 0 ? (
@@ -127,13 +116,13 @@ export function HistoryView({
                       {rec.odItems.length > 0 && (
                         <>
                           <span className="text-[#D1D5DB]" aria-hidden="true">·</span>
-                          <span className="text-xs text-[#475569]">
+                          <span className="text-xs text-[#5B5675]">
                             {rec.odItems.length} OD
                           </span>
                         </>
                       )}
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-[#475569]">
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-[#5B5675]">
                       {(() => {
                         const inByCode = computeStockInTotals(rec.stockIn).byCode;
                         return activeCategories.map((cat) => {
@@ -141,34 +130,37 @@ export function HistoryView({
                           return (
                             <span key={cat.code}>
                               <span className="text-[#6B7280]">{cat.code}</span>{' '}
-                              <span className="text-[#0F172A] font-semibold">{val}</span>
+                              <span className="text-[#1E1B4B] font-semibold">{val}</span>
                             </span>
                           );
                         });
                       })()}
                     </div>
                     {rec.notes && (
-                      <p className="mt-1.5 text-xs text-[#475569] truncate">{rec.notes}</p>
+                      <p className="mt-1.5 text-xs text-[#5B5675] truncate">{rec.notes}</p>
                     )}
                   </button>
 
                   <div className="text-right shrink-0">
-                    <div className="font-mono tabular-nums text-xl font-bold text-[#0F172A]">
+                    <div className="font-mono tabular-nums text-xl font-bold text-[#1E1B4B]">
                       {rec.grandTotal}
                     </div>
-                    {delta !== null && (
-                      <div
-                        className={`font-mono tabular-nums text-xs font-medium ${
-                          delta === 0
-                            ? 'text-[#475569]'
-                            : delta > 0
-                              ? 'text-[#047857]'
-                              : 'text-[#B91C1C]'
-                        }`}
-                      >
-                        {delta === 0 ? 'Same' : delta > 0 ? `+${delta}` : delta}
-                      </div>
-                    )}
+                    {delta !== null && (() => {
+                      const sold = -delta;
+                      return (
+                        <div
+                          className={`font-mono tabular-nums text-xs font-bold ${
+                            sold === 0
+                              ? 'text-[#5B5675]'
+                              : sold > 0
+                                ? 'text-[#7C3AED]'
+                                : 'text-[#047857]'
+                          }`}
+                        >
+                          {sold === 0 ? 'Same' : sold > 0 ? `Sell ${sold}` : `+${Math.abs(sold)}`}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -176,7 +168,7 @@ export function HistoryView({
                   <button
                     type="button"
                     onClick={() => onOpenDate(rec.dateKey)}
-                    className="min-h-[40px] px-3 -ml-2 rounded-lg text-xs font-semibold text-[#0F172A] hover:bg-[#F3F4F6] inline-flex items-center gap-1 cursor-pointer"
+                    className="min-h-[40px] px-3 -ml-2 rounded-lg text-xs font-semibold text-[#1E1B4B] hover:bg-[#F3F4F6] inline-flex items-center gap-1 cursor-pointer"
                   >
                     <span>Open Register</span>
                     <ChevronRight className="w-4 h-4" />
@@ -187,7 +179,7 @@ export function HistoryView({
                       type="button"
                       onClick={() => onShareDate(rec)}
                       aria-label={`Share ${formatShortDate(rec.dateKey)}`}
-                      className="min-h-[40px] min-w-[40px] rounded-lg flex items-center justify-center text-[#475569] hover:text-[#0F172A] hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                      className="min-h-[40px] min-w-[40px] rounded-lg flex items-center justify-center text-[#5B5675] hover:text-[#1E1B4B] hover:bg-[#F3F4F6] transition-colors cursor-pointer"
                     >
                       <Share2 className="w-4 h-4" />
                     </button>
@@ -207,7 +199,7 @@ export function HistoryView({
                         <button
                           type="button"
                           onClick={() => setConfirmDelete(null)}
-                          className="min-h-[36px] px-2.5 rounded-lg text-xs font-medium text-[#475569] hover:bg-[#F3F4F6] cursor-pointer"
+                          className="min-h-[36px] px-2.5 rounded-lg text-xs font-medium text-[#5B5675] hover:bg-[#F3F4F6] cursor-pointer"
                         >
                           Cancel
                         </button>

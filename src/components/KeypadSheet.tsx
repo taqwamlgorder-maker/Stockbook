@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Delete, X } from 'lucide-react';
 import type { CountFieldKey } from '../types/stock';
 import { LIMITS } from '../types/stock';
 import { parseBatchExpression } from '../utils/expression';
+
+export type NavDirection = 'left' | 'right' | 'up' | 'down' | 'next' | 'prev' | 'close';
 
 interface KeypadSheetProps {
   open: boolean;
@@ -12,7 +14,7 @@ interface KeypadSheetProps {
   fieldLabel: string;
   initialExpr: string;
   onClose: () => void;
-  onCommit: (expr: string, moveNext: boolean) => void;
+  onCommit: (expr: string, move: NavDirection) => void;
 }
 
 const QUICK_ADD = [1, 5, 10];
@@ -22,6 +24,25 @@ const KEY_ROWS = [
   ['1', '2', '3'],
   [',', '0', '+'],
 ];
+
+function appendExpressionChar(prev: string, ch: string): string {
+  if (prev.length >= LIMITS.EXPR_MAX) return prev;
+  if (ch === '+' || ch === ',') {
+    const trimmed = prev.trimEnd();
+    if (!trimmed || trimmed.endsWith('+') || trimmed.endsWith(',')) {
+      return prev;
+    }
+    return ch === '+' ? `${trimmed} + ` : `${trimmed}, `;
+  }
+  return prev + ch;
+}
+
+function backspaceExpression(prev: string): string {
+  if (prev.endsWith(' + ') || prev.endsWith(', ')) {
+    return prev.slice(0, -3);
+  }
+  return prev.slice(0, -1);
+}
 
 export function KeypadSheet({
   open,
@@ -34,40 +55,108 @@ export function KeypadSheet({
   onCommit,
 }: KeypadSheetProps) {
   const [expr, setExpr] = useState(initialExpr);
+  const exprRef = useRef(expr);
+  const commitRef = useRef(onCommit);
+  const closeRef = useRef(onClose);
+
+  useEffect(() => {
+    exprRef.current = expr;
+  }, [expr]);
+
+  useEffect(() => {
+    commitRef.current = onCommit;
+  }, [onCommit]);
+
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (open) {
       setExpr(initialExpr);
+      exprRef.current = initialExpr;
     }
-  }, [open, initialExpr, categoryCode, fieldLabel]);
+  }, [open, initialExpr, categoryCode, field, fieldLabel]);
 
+  // Full Bluetooth / hardware keyboard support + Arrow key cell navigation
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const key = e.key;
+
+      if (key === 'Escape') {
+        e.preventDefault();
+        closeRef.current();
+        return;
+      }
+
+      if (key === 'ArrowRight') {
+        e.preventDefault();
+        commitRef.current(exprRef.current, 'right');
+        return;
+      }
+
+      if (key === 'ArrowLeft') {
+        e.preventDefault();
+        commitRef.current(exprRef.current, 'left');
+        return;
+      }
+
+      if (key === 'ArrowDown') {
+        e.preventDefault();
+        commitRef.current(exprRef.current, 'down');
+        return;
+      }
+
+      if (key === 'ArrowUp') {
+        e.preventDefault();
+        commitRef.current(exprRef.current, 'up');
+        return;
+      }
+
+      if (key === 'Tab') {
+        e.preventDefault();
+        commitRef.current(exprRef.current, e.shiftKey ? 'prev' : 'next');
+        return;
+      }
+
+      if (key === 'Enter') {
+        e.preventDefault();
+        commitRef.current(exprRef.current, e.shiftKey ? 'close' : 'next');
+        return;
+      }
+
+      if (key === 'Backspace') {
+        e.preventDefault();
+        setExpr((prev) => backspaceExpression(prev));
+        return;
+      }
+
+      if (key === 'Delete' || key === 'c' || key === 'C') {
+        e.preventDefault();
+        setExpr('');
+        return;
+      }
+
+      if (/^[0-9]$/.test(key) || key === '+' || key === ',') {
+        e.preventDefault();
+        setExpr((prev) => appendExpressionChar(prev, key));
+        return;
       }
     };
+
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
   const parsed = parseBatchExpression(expr);
 
   const appendChar = (ch: string) => {
-    setExpr((prev) => {
-      if (prev.length >= LIMITS.EXPR_MAX) return prev;
-      if (ch === '+' || ch === ',') {
-        const trimmed = prev.trimEnd();
-        if (!trimmed || trimmed.endsWith('+') || trimmed.endsWith(',')) {
-          return prev;
-        }
-        return ch === '+' ? `${trimmed} + ` : `${trimmed}, `;
-      }
-      return prev + ch;
-    });
+    setExpr((prev) => appendExpressionChar(prev, ch));
   };
 
   const handleQuickAdd = (amount: number) => {
@@ -83,12 +172,7 @@ export function KeypadSheet({
   };
 
   const smartBackspace = () => {
-    setExpr((prev) => {
-      if (prev.endsWith(' + ') || prev.endsWith(', ')) {
-        return prev.slice(0, -3);
-      }
-      return prev.slice(0, -1);
-    });
+    setExpr((prev) => backspaceExpression(prev));
   };
 
   return (
@@ -100,15 +184,15 @@ export function KeypadSheet({
       aria-label={`Edit ${categoryCode} ${fieldLabel}`}
     >
       <div
-        className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-[#E2E8F0] px-5 pt-3 pb-5 sm:p-6 pb-safe"
+        className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-[#E9E5F5] px-5 pt-3 pb-5 sm:p-6 pb-safe"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="w-10 h-1 bg-[#D1D5DB] rounded-full mx-auto mb-3 sm:hidden" aria-hidden="true" />
 
         <div className="flex items-start justify-between gap-4 mb-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-sm font-medium text-[#475569]">
-              <span className="font-mono font-bold text-[#1E40AF]">{categoryCode}</span>
+            <div className="flex items-center gap-2 text-sm font-medium text-[#5B5675]">
+              <span className="font-mono font-bold text-[#6D28D9]">{categoryCode}</span>
               {categoryLabel && categoryLabel !== categoryCode && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -116,7 +200,7 @@ export function KeypadSheet({
                 </>
               )}
             </div>
-            <h3 className="mt-0.5 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0F172A] leading-tight">
+            <h3 className="mt-0.5 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#1E1B4B] leading-tight">
               {fieldLabel}
             </h3>
           </div>
@@ -124,7 +208,7 @@ export function KeypadSheet({
             type="button"
             onClick={onClose}
             aria-label="Close keypad"
-            className="min-w-[44px] min-h-[44px] -mr-2 -mt-1 flex items-center justify-center rounded-xl text-[#475569] hover:bg-[#F3F4F6] hover:text-[#0F172A] transition-colors cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] -mr-2 -mt-1 flex items-center justify-center rounded-xl text-[#5B5675] hover:bg-[#F5F3FF] hover:text-[#1E1B4B] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -136,11 +220,11 @@ export function KeypadSheet({
               const isActive = label.toLowerCase() === fieldLabel.toLowerCase();
               return (
                 <span key={label} className="inline-flex items-center gap-2 whitespace-nowrap shrink-0">
-                  {idx > 0 && <span className="text-[#D1D5DB]" aria-hidden="true">·</span>}
+                  {idx > 0 && <span className="text-[#DDD6FE]" aria-hidden="true">·</span>}
                   <span
                     className={
                       isActive
-                        ? 'font-bold text-[#1E40AF] underline decoration-2 underline-offset-4'
+                        ? 'font-bold text-[#6D28D9] underline decoration-2 underline-offset-4'
                         : 'text-[#8A92A3]'
                     }
                   >
@@ -153,23 +237,23 @@ export function KeypadSheet({
         )}
 
         {/* Expression Display */}
-        <div className="rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] px-4 py-3 mb-3">
+        <div className="rounded-xl bg-[#F5F3FF] border border-[#DDD6FE] px-4 py-3 mb-3">
           <div className="flex items-baseline justify-between gap-3">
             <input
               type="text"
+              readOnly
               inputMode="none"
               value={expr}
-              onChange={(e) => setExpr(e.target.value.slice(0, LIMITS.EXPR_MAX).replace(/[^0-9+,\s]/g, ''))}
               placeholder="0"
               aria-label="Count expression"
-              className="w-full bg-transparent text-base font-mono text-[#0F172A] placeholder:text-[#8A92A3] focus:outline-none"
+              className="w-full bg-transparent text-base font-mono font-semibold text-[#1E1B4B] placeholder:text-[#8A92A3] focus:outline-none"
             />
-            <span className="font-mono tabular-nums text-2xl font-semibold text-[#0F172A] shrink-0">
+            <span className="font-mono tabular-nums text-2xl font-bold text-[#4C1D95] shrink-0">
               {parsed.value}
             </span>
           </div>
           {(parsed.terms.length > 1 || expr.length > 0) && (
-            <div className="mt-1 flex items-center justify-between text-xs text-[#475569]">
+            <div className="mt-1 flex items-center justify-between text-xs text-[#5B5675]">
               <span>
                 {parsed.terms.length > 1 ? `${parsed.terms.join(' + ')} = ${parsed.value}` : ''}
               </span>
@@ -177,7 +261,7 @@ export function KeypadSheet({
                 <button
                   type="button"
                   onClick={() => setExpr('')}
-                  className="font-medium text-[#1E40AF] hover:underline cursor-pointer"
+                  className="font-semibold text-[#6D28D9] hover:underline cursor-pointer"
                 >
                   Clear
                 </button>
@@ -193,7 +277,7 @@ export function KeypadSheet({
               key={amt}
               type="button"
               onClick={() => handleQuickAdd(amt)}
-              className="min-h-[44px] rounded-xl border border-[#E2E8F0] bg-white text-sm font-mono font-semibold text-[#0F172A] hover:bg-[#F1F5F9] active:scale-[0.98] transition cursor-pointer"
+              className="min-h-[44px] rounded-xl border border-[#E9E5F5] bg-white text-sm font-mono font-semibold text-[#1E1B4B] hover:bg-[#F5F3FF] active:scale-[0.98] transition cursor-pointer"
             >
               +{amt}
             </button>
@@ -202,18 +286,14 @@ export function KeypadSheet({
             type="button"
             onClick={smartBackspace}
             aria-label="Backspace"
-            className="min-h-[44px] rounded-xl border border-[#E2E8F0] bg-[#F1F5F9] flex items-center justify-center text-[#0F172A] hover:bg-[#EBEEF2] active:scale-[0.98] transition cursor-pointer"
+            className="min-h-[44px] rounded-xl border border-[#E9E5F5] bg-[#FAFAFF] flex items-center justify-center text-[#1E1B4B] hover:bg-[#EDE9FE] active:scale-[0.98] transition cursor-pointer"
           >
             <Delete className="w-5 h-5" />
           </button>
         </div>
 
         {/* Tactile keypad grid */}
-        <div className="grid grid-cols-3 gap-2 mb-4" onKeyDown={(e) => {
-          if (e.key === 'Backspace') {
-            smartBackspace();
-          }
-        }}>
+        <div className="grid grid-cols-3 gap-2 mb-4">
           {KEY_ROWS.flat().map((key) => {
             const isOp = key === '+' || key === ',';
             return (
@@ -223,8 +303,8 @@ export function KeypadSheet({
                 onClick={() => appendChar(key)}
                 className={`min-h-[52px] rounded-xl text-xl font-mono font-semibold active:scale-[0.97] transition cursor-pointer select-none ${
                   isOp
-                    ? 'bg-[#DBEAFE] text-[#1E3A8A] hover:bg-[#BFDBFE]'
-                    : 'bg-[#F1F5F9] text-[#0F172A] hover:bg-[#ECEFF3]'
+                    ? 'bg-[#EDE9FE] text-[#4C1D95] hover:bg-[#DDD6FE]'
+                    : 'bg-[#FAFAFF] text-[#1E1B4B] border border-[#E9E5F5]/60 hover:bg-[#F5F3FF]'
                 }`}
               >
                 {key}
@@ -237,15 +317,15 @@ export function KeypadSheet({
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
-            onClick={() => onCommit(expr, false)}
-            className="min-h-[48px] rounded-xl border border-[#E2E8F0] bg-white text-sm font-semibold text-[#0F172A] hover:bg-[#F1F5F9] active:scale-[0.98] transition cursor-pointer"
+            onClick={() => onCommit(expr, 'close')}
+            className="min-h-[48px] rounded-xl border border-[#E9E5F5] bg-white text-sm font-semibold text-[#1E1B4B] hover:bg-[#F5F3FF] active:scale-[0.98] transition cursor-pointer"
           >
             Done
           </button>
           <button
             type="button"
-            onClick={() => onCommit(expr, true)}
-            className="min-h-[48px] rounded-xl bg-[#1D4ED8] text-sm font-semibold text-white hover:bg-[#1E40AF] active:scale-[0.98] transition flex items-center justify-center gap-2 cursor-pointer"
+            onClick={() => onCommit(expr, 'next')}
+            className="min-h-[48px] rounded-xl bg-[#7C3AED] text-sm font-semibold text-white hover:bg-[#6D28D9] active:scale-[0.98] transition flex items-center justify-center gap-2 cursor-pointer"
           >
             <span>Next Cell</span>
             <ArrowRight className="w-4 h-4" />

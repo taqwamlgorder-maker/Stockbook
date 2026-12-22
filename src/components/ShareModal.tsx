@@ -48,7 +48,7 @@ export function ShareModal({
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `${shopName || 'StockBook'} — ${formatShortDate(record.dateKey)}`,
+          title: `${shopName || 'Taqwa Stock by AKTK'} — ${formatShortDate(record.dateKey)}`,
           text: summaryText,
         });
       } catch {
@@ -86,13 +86,13 @@ export function ShareModal({
       aria-label="Share daily stock summary"
     >
       <div
-        className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl border border-[#E2E8F0] p-5 sm:p-6 shadow-2xl pb-safe"
+        className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl border border-[#E9E5F5] p-5 sm:p-6 shadow-2xl pb-safe"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 mb-4">
           <div>
-            <h2 className="text-lg font-semibold text-[#0F172A]">Share Count</h2>
-            <p className="text-xs text-[#475569] mt-0.5">
+            <h2 className="text-lg font-semibold text-[#1E1B4B]">Share Count</h2>
+            <p className="text-xs text-[#5B5675] mt-0.5">
               {formatShortDate(record.dateKey)} · {record.dayLabel}
             </p>
           </div>
@@ -100,13 +100,13 @@ export function ShareModal({
             type="button"
             onClick={onClose}
             aria-label="Close share dialog"
-            className="min-w-[44px] min-h-[44px] -mr-2 -mt-2 flex items-center justify-center rounded-xl text-[#475569] hover:bg-[#F3F4F6] cursor-pointer"
+            className="min-w-[44px] min-h-[44px] -mr-2 -mt-2 flex items-center justify-center rounded-xl text-[#5B5675] hover:bg-[#F3F4F6] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <pre className="w-full max-h-64 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#F1F5F9] border border-[#E2E8F0] p-4 font-mono text-xs leading-relaxed text-[#0F172A] mb-4">
+        <pre className="w-full max-h-64 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#FAFAFF] border border-[#E9E5F5] p-4 font-mono text-xs leading-relaxed text-[#1E1B4B] mb-4">
           {summaryText}
         </pre>
 
@@ -114,7 +114,7 @@ export function ShareModal({
           <button
             type="button"
             onClick={handleCopy}
-            className="min-h-[46px] rounded-xl border border-[#E2E8F0] bg-white text-sm font-semibold text-[#0F172A] hover:bg-[#F1F5F9] flex items-center justify-center gap-2 cursor-pointer"
+            className="min-h-[46px] rounded-xl border border-[#E9E5F5] bg-white text-sm font-semibold text-[#1E1B4B] hover:bg-[#FAFAFF] flex items-center justify-center gap-2 cursor-pointer"
           >
             {copied ? <Check className="w-4 h-4 text-[#047857]" /> : <Copy className="w-4 h-4" />}
             <span>{copied ? 'Copied' : 'Copy Text'}</span>
@@ -122,7 +122,7 @@ export function ShareModal({
           <button
             type="button"
             onClick={handleNativeShare}
-            className="min-h-[46px] rounded-xl bg-[#0F172A] text-sm font-semibold text-white hover:bg-[#1E293B] flex items-center justify-center gap-2 cursor-pointer"
+            className="min-h-[46px] rounded-xl bg-[#1E1B4B] text-sm font-semibold text-white hover:bg-[#312E81] flex items-center justify-center gap-2 cursor-pointer"
           >
             <Share2 className="w-4 h-4" />
             <span>Share</span>
@@ -130,7 +130,7 @@ export function ShareModal({
           <button
             type="button"
             onClick={handleDownloadCsv}
-            className="min-h-[44px] rounded-xl border border-[#E2E8F0] bg-white text-sm font-medium text-[#0F172A] hover:bg-[#F1F5F9] flex items-center justify-center gap-2 cursor-pointer"
+            className="min-h-[44px] rounded-xl border border-[#E9E5F5] bg-white text-sm font-medium text-[#1E1B4B] hover:bg-[#FAFAFF] flex items-center justify-center gap-2 cursor-pointer"
           >
             <Download className="w-4 h-4" />
             <span>Export CSV</span>
@@ -138,7 +138,7 @@ export function ShareModal({
           <button
             type="button"
             onClick={handlePrint}
-            className="min-h-[44px] rounded-xl border border-[#E2E8F0] bg-white text-sm font-medium text-[#0F172A] hover:bg-[#F1F5F9] flex items-center justify-center gap-2 cursor-pointer"
+            className="min-h-[44px] rounded-xl border border-[#E9E5F5] bg-white text-sm font-medium text-[#1E1B4B] hover:bg-[#FAFAFF] flex items-center justify-center gap-2 cursor-pointer"
           >
             <Printer className="w-4 h-4" />
             <span>Print Page</span>

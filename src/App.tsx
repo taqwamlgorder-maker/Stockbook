@@ -11,14 +11,13 @@ import {
   Copy,
   LogOut,
   MoreVertical,
-  Save,
   Settings,
   Share2,
   WifiOff,
 } from 'lucide-react';
 import { useFirebaseAuth } from './components/FirebaseProvider';
 import { HistoryView } from './components/HistoryView';
-import { KeypadSheet } from './components/KeypadSheet';
+import { KeypadSheet, type NavDirection } from './components/KeypadSheet';
 import { OdChecklist } from './components/OdChecklist';
 import { OrderCountTable } from './components/OrderCountTable';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -44,8 +43,6 @@ import {
   COUNT_COLUMNS,
   EMPTY_ENTRY,
   LIMITS,
-  NOTEBOOK_SAMPLE_DATE,
-  NOTEBOOK_SAMPLE_RECORD,
   type CategorySettingsData,
   type CountFieldKey,
   type DailyCountRecord,
@@ -53,7 +50,6 @@ import {
   type StockInItem,
 } from './types/stock';
 import {
-  computeColumnTotals,
   computeEntryWithField,
   computeGrandTotal,
   createEmptyRecord,
@@ -78,6 +74,13 @@ const NAV_ITEMS: { key: TabKey; label: string; icon: typeof BookOpenCheck }[] = 
   { key: 'settings', label: 'Settings', icon: Settings },
 ];
 
+const NAV_INDICATOR_POS = [
+  'translate-x-0',
+  'translate-x-full',
+  'translate-x-[200%]',
+  'translate-x-[300%]',
+] as const;
+
 export default function App() {
   const { user, authReady } = useFirebaseAuth();
   const isOnline = useOnlineStatus();
@@ -93,15 +96,24 @@ export default function App() {
     return localRecs[today] ?? createEmptyRecord(today, localSettings.items);
   });
 
-  const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isLoadingCloud, setIsLoadingCloud] = useState(false);
   const [activeCell, setActiveCell] = useState<ActiveCell | null>(null);
+  const [focusedCell, setFocusedCell] = useState<ActiveCell | null>(null);
+  const [typedSeed, setTypedSeed] = useState<string | null>(null);
   const [shareRecord, setShareRecord] = useState<DailyCountRecord | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [cloudKeys, setCloudKeys] = useState<Set<string>>(new Set());
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number; time: number; blocked: boolean } | null>(null);
+  const draftRef = useRef<DailyCountRecord>(draft);
+  const pendingCloudRef = useRef<Map<string, DailyCountRecord>>(new Map());
+  const flushTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -155,12 +167,18 @@ export default function App() {
         }
 
         const localRecs = loadLocalRecords();
-        const merged: Record<string, DailyCountRecord> = { ...localRecs, ...cloudRecords };
+        const merged: Record<string, DailyCountRecord> = { ...localRecs };
+        for (const [k, cloudRec] of Object.entries(cloudRecords)) {
+          const localRec = localRecs[k];
+          if (!localRec || (cloudRec.updatedAtMs ?? 0) >= (localRec.updatedAtMs ?? 0)) {
+            merged[k] = cloudRec;
+          }
+        }
         setCloudKeys(new Set(Object.keys(cloudRecords)));
         setRecords(merged);
 
-        if (!isDirty && cloudRecords[selectedDate]) {
-          setDraft(cloudRecords[selectedDate]);
+        if (merged[selectedDate] && !pendingCloudRef.current.has(selectedDate)) {
+          setDraft(merged[selectedDate]);
         }
       } catch {
         if (!cancelled) {
@@ -178,20 +196,77 @@ export default function App() {
     };
   }, [authReady, user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Flush any queued cloud writes when user is authenticated and online
+  const flushPendingCloud = useCallback(async () => {
+    if (flushTimerRef.current !== null) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    if (!user || !isOnline || pendingCloudRef.current.size === 0) return;
+
+    const batch = Array.from(pendingCloudRef.current.entries());
+    pendingCloudRef.current.clear();
+
+    for (const [dateKey, rec] of batch) {
+      try {
+        const savedCloud = await saveCloudRecord(user.uid, rec, settings.items);
+        setRecords((prev) => {
+          const current = prev[dateKey];
+          if (current && (current.updatedAtMs ?? 0) > (rec.updatedAtMs ?? 0)) {
+            return prev;
+          }
+          return { ...prev, [dateKey]: savedCloud };
+        });
+        setCloudKeys((prev) => {
+          const next = new Set(prev);
+          next.add(dateKey);
+          return next;
+        });
+      } catch {
+        // Re-queue failed write so it can retry on next edit or manual sync
+        if (!pendingCloudRef.current.has(dateKey)) {
+          pendingCloudRef.current.set(dateKey, rec);
+        }
+      }
+    }
+  }, [user, isOnline, settings.items]);
+
+  // Flush pending cloud writes when coming back online or hiding page
+  useEffect(() => {
+    if (user && isOnline && pendingCloudRef.current.size > 0) {
+      void flushPendingCloud();
+    }
+  }, [user, isOnline, flushPendingCloud]);
+
+  useEffect(() => {
+    const handleHide = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushPendingCloud();
+      }
+    };
+    document.addEventListener('visibilitychange', handleHide);
+    return () => {
+      document.removeEventListener('visibilitychange', handleHide);
+      if (flushTimerRef.current !== null) {
+        window.clearTimeout(flushTimerRef.current);
+      }
+    };
+  }, [flushPendingCloud]);
+
   // Switch active draft when changing date
   const switchToDate = useCallback(
     (nextDateKey: string) => {
       if (!LIMITS.DATE_KEY_REGEX.test(nextDateKey)) return;
+      void flushPendingCloud();
       setSelectedDate(nextDateKey);
       const existing = records[nextDateKey];
-      setDraft(
-        existing
-          ? { ...structuredClone(existing), stockIn: Array.isArray(existing.stockIn) ? structuredClone(existing.stockIn) : [] }
-          : createEmptyRecord(nextDateKey, settings.items),
-      );
-      setIsDirty(false);
+      const nextDraft = existing
+        ? { ...structuredClone(existing), stockIn: Array.isArray(existing.stockIn) ? structuredClone(existing.stockIn) : [] }
+        : createEmptyRecord(nextDateKey, settings.items);
+      draftRef.current = nextDraft;
+      setDraft(nextDraft);
     },
-    [records, settings.items],
+    [records, settings.items, flushPendingCloud],
   );
 
   // Previous saved record strictly before selectedDate
@@ -205,11 +280,6 @@ export default function App() {
   const activeCategories = useMemo(
     () => settings.items.filter((c) => c.active),
     [settings.items],
-  );
-
-  const colTotals = useMemo(
-    () => computeColumnTotals(draft.entries, activeCategories),
-    [draft.entries, activeCategories],
   );
 
   const orderTotal = useMemo(
@@ -226,53 +296,234 @@ export default function App() {
     return Object.keys(records).filter((k) => !cloudKeys.has(k)).length;
   }, [user, records, cloudKeys]);
 
-  // Save current draft to device + cloud (if authenticated and online)
-  const handleSaveDay = useCallback(async () => {
-    if (isSaving) return;
-    setIsSaving(true);
-    const toSave: DailyCountRecord = {
-      ...draft,
-      dateKey: selectedDate,
-      dayLabel: getWeekdayName(selectedDate),
-      grandTotal: computeGrandTotal(draft.entries, activeCategories, draft.stockIn),
-      notes: draft.notes.slice(0, LIMITS.NOTES_MAX),
-      updatedAtMs: Date.now(),
+  // Immediately save any edit to device storage and queue debounced cloud sync
+  const persistRecord = useCallback(
+    (next: DailyCountRecord) => {
+      const toSave: DailyCountRecord = {
+        ...next,
+        dateKey: selectedDate,
+        dayLabel: getWeekdayName(selectedDate),
+        grandTotal: computeGrandTotal(next.entries, activeCategories, next.stockIn),
+        notes: next.notes.slice(0, LIMITS.NOTES_MAX),
+        updatedAtMs: Date.now(),
+      };
+      draftRef.current = toSave;
+      setDraft(toSave);
+
+      const nextLocal = saveLocalRecord(toSave);
+      setRecords((prev) => ({ ...prev, ...nextLocal, [selectedDate]: toSave }));
+
+      if (user && isOnline) {
+        pendingCloudRef.current.set(selectedDate, toSave);
+        if (flushTimerRef.current !== null) {
+          window.clearTimeout(flushTimerRef.current);
+        }
+        flushTimerRef.current = window.setTimeout(() => {
+          void flushPendingCloud();
+        }, 700);
+      }
+    },
+    [selectedDate, activeCategories, user, isOnline, flushPendingCloud],
+  );
+
+  const applyDraftUpdate = useCallback(
+    (updater: (prev: DailyCountRecord) => DailyCountRecord) => {
+      const next = updater(draftRef.current);
+      persistRecord(next);
+    },
+    [persistRecord],
+  );
+
+  const getOrderCodes = useCallback(() => {
+    const activeCodes = activeCategories.map((c) => c.code);
+    const activeCodeSet = new Set(activeCodes);
+    const extraOrderCodes: string[] = [];
+    for (const item of draftRef.current.odItems) {
+      const c = item.code.trim().toUpperCase();
+      if (c && !activeCodeSet.has(c) && !extraOrderCodes.includes(c)) {
+        extraOrderCodes.push(c);
+      }
+    }
+    return [...activeCodes, ...extraOrderCodes];
+  }, [activeCategories]);
+
+  const computeNextCell = useCallback(
+    (current: ActiveCell, direction: NavDirection): ActiveCell | null => {
+      if (direction === 'close') return null;
+
+      if (current.field === 'order') {
+        const orderCodes = getOrderCodes();
+        const idx = orderCodes.indexOf(current.code.trim().toUpperCase());
+        if (idx < 0) return null;
+        if (direction === 'up' || direction === 'prev' || direction === 'left') {
+          return idx > 0 ? { code: orderCodes[idx - 1], field: 'order' } : current;
+        }
+        return idx < orderCodes.length - 1
+          ? { code: orderCodes[idx + 1], field: 'order' }
+          : direction === 'next'
+            ? null
+            : current;
+      }
+
+      const rowOrder: (CountFieldKey | 'in')[] = [
+        ...COUNT_COLUMNS.map((c) => c.key),
+        'in',
+      ];
+      const colIdx = rowOrder.indexOf(current.field);
+      const rowIdx = activeCategories.findIndex((c) => c.code === current.code);
+      if (colIdx < 0 || rowIdx < 0) return null;
+
+      if (direction === 'right') {
+        if (colIdx < rowOrder.length - 1) {
+          return { code: current.code, field: rowOrder[colIdx + 1] };
+        }
+        if (rowIdx < activeCategories.length - 1) {
+          return { code: activeCategories[rowIdx + 1].code, field: rowOrder[0] };
+        }
+        return current;
+      }
+
+      if (direction === 'left') {
+        if (colIdx > 0) {
+          return { code: current.code, field: rowOrder[colIdx - 1] };
+        }
+        if (rowIdx > 0) {
+          return { code: activeCategories[rowIdx - 1].code, field: rowOrder[rowOrder.length - 1] };
+        }
+        return current;
+      }
+
+      if (direction === 'down') {
+        if (rowIdx < activeCategories.length - 1) {
+          return { code: activeCategories[rowIdx + 1].code, field: current.field };
+        }
+        return current;
+      }
+
+      if (direction === 'up') {
+        if (rowIdx > 0) {
+          return { code: activeCategories[rowIdx - 1].code, field: current.field };
+        }
+        return current;
+      }
+
+      if (direction === 'prev') {
+        if (colIdx > 0) {
+          return { code: current.code, field: rowOrder[colIdx - 1] };
+        }
+        if (rowIdx > 0) {
+          return { code: activeCategories[rowIdx - 1].code, field: rowOrder[rowOrder.length - 1] };
+        }
+        return current;
+      }
+
+      // 'next'
+      if (colIdx < rowOrder.length - 1) {
+        return { code: current.code, field: rowOrder[colIdx + 1] };
+      }
+      if (rowIdx < activeCategories.length - 1) {
+        return { code: activeCategories[rowIdx + 1].code, field: rowOrder[0] };
+      }
+      return null;
+    },
+    [activeCategories, getOrderCodes],
+  );
+
+  // Scroll newly focused or active cell into view on mobile / tablet screens
+  useEffect(() => {
+    const target = activeCell ?? focusedCell;
+    if (!target) return;
+    const selector = `[data-cell-key="${target.code}:${target.field}"]`;
+    const el = document.querySelector<HTMLElement>(selector);
+    if (el) {
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [activeCell, focusedCell]);
+
+  // Global Bluetooth keyboard navigation & direct typing when keypad is closed
+  useEffect(() => {
+    if (activeCell || shareRecord || (tab !== 'today' && tab !== 'od')) return;
+
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const defaultCell: ActiveCell | null =
+        tab === 'od'
+          ? getOrderCodes()[0]
+            ? { code: getOrderCodes()[0], field: 'order' }
+            : null
+          : activeCategories[0]
+            ? { code: activeCategories[0].code, field: 'display' }
+            : null;
+
+      if (!defaultCell) return;
+
+      const currentCell: ActiveCell =
+        focusedCell &&
+        ((tab === 'od' && focusedCell.field === 'order') ||
+          (tab === 'today' && focusedCell.field !== 'order'))
+          ? focusedCell
+          : defaultCell;
+
+      const key = e.key;
+      if (key === 'ArrowRight' || key === 'ArrowLeft' || key === 'ArrowDown' || key === 'ArrowUp') {
+        e.preventDefault();
+        if (!focusedCell || (tab === 'od' && focusedCell.field !== 'order') || (tab === 'today' && focusedCell.field === 'order')) {
+          setFocusedCell(defaultCell);
+          return;
+        }
+        const dir: NavDirection =
+          key === 'ArrowRight'
+            ? 'right'
+            : key === 'ArrowLeft'
+              ? 'left'
+              : key === 'ArrowDown'
+                ? 'down'
+                : 'up';
+        const next = computeNextCell(currentCell, dir);
+        if (next) setFocusedCell(next);
+        return;
+      }
+
+      if (key === 'Enter' || key === ' ') {
+        e.preventDefault();
+        setTypedSeed(null);
+        setFocusedCell(currentCell);
+        setActiveCell(currentCell);
+        return;
+      }
+
+      if (/^[0-9]$/.test(key) || key === '+' || key === ',') {
+        e.preventDefault();
+        setFocusedCell(currentCell);
+        setTypedSeed(key === '+' ? '' : key === ',' ? '' : key);
+        setActiveCell(currentCell);
+      }
     };
 
-    const nextLocal = saveLocalRecord(toSave);
-    setRecords((prev) => ({ ...prev, ...nextLocal, [selectedDate]: toSave }));
-    setDraft(toSave);
-    setIsDirty(false);
-
-    try {
-      if (user && isOnline) {
-        const savedCloud = await saveCloudRecord(user.uid, toSave, settings.items);
-        setRecords((prev) => ({ ...prev, [selectedDate]: savedCloud }));
-        setCloudKeys((prev) => {
-          const next = new Set(prev);
-          next.add(selectedDate);
-          return next;
-        });
-        showToast(`Saved ${formatShortDate(selectedDate)} to cloud`);
-      } else {
-        showToast(`Saved ${formatShortDate(selectedDate)} on device`);
-      }
-    } catch {
-      showToast('Saved on device — cloud sync failed');
-    } finally {
-      setIsSaving(false);
-    }
-  }, [isSaving, draft, selectedDate, activeCategories, user, isOnline, settings.items, showToast]);
+    window.addEventListener('keydown', handleGlobalKey);
+    return () => window.removeEventListener('keydown', handleGlobalKey);
+  }, [activeCell, shareRecord, tab, focusedCell, activeCategories, getOrderCodes, computeNextCell]);
 
   // Commit keypad edit for a cell (main register, Stock In column, or separate Order count)
-  const handleCommitCell = (expr: string, moveNext: boolean) => {
+  const handleCommitCell = (expr: string, move: NavDirection) => {
     if (!activeCell) return;
     const { code, field } = activeCell;
 
     if (field === 'order') {
       const parsed = parseBatchExpression(expr);
       const upperCode = code.trim().toUpperCase();
-      setDraft((prev) => {
+      applyDraftUpdate((prev) => {
         const matching = prev.odItems.filter(
           (it) => it.code.trim().toUpperCase() === upperCode,
         );
@@ -294,40 +545,18 @@ export default function App() {
           odItems: [...others, updatedItem].slice(0, LIMITS.OD_ITEMS_MAX),
         };
       });
-      setIsDirty(true);
-
-      if (!moveNext) {
-        setActiveCell(null);
-        return;
-      }
-
-      const activeCodes = activeCategories.map((c) => c.code);
-      const activeCodeSet = new Set(activeCodes);
-      const extraOrderCodes: string[] = [];
-      for (const item of draft.odItems) {
-        const c = item.code.trim().toUpperCase();
-        if (c && !activeCodeSet.has(c) && !extraOrderCodes.includes(c)) {
-          extraOrderCodes.push(c);
-        }
-      }
-      const orderCodes = [...activeCodes, ...extraOrderCodes];
-      const idx = orderCodes.indexOf(upperCode);
-      if (idx >= 0 && idx < orderCodes.length - 1) {
-        setActiveCell({ code: orderCodes[idx + 1], field: 'order' });
-      } else {
-        setActiveCell(null);
-      }
-      return;
-    }
-
-    if (field === 'in') {
+    } else if (field === 'in') {
       const parsed = parseBatchExpression(expr);
-      setDraft((prev) => {
+      applyDraftUpdate((prev) => {
         const currentItems = prev.stockIn ?? [];
         const matching = currentItems.filter((it) => it.code === code);
         const others = currentItems.filter((it) => it.code !== code);
         if (parsed.value <= 0) {
-          return { ...prev, stockIn: others };
+          return {
+            ...prev,
+            stockIn: others,
+            grandTotal: computeGrandTotal(prev.entries, activeCategories, others),
+          };
         }
         const preservedSource =
           matching.length > 0 && matching.every((m) => m.source === matching[0].source)
@@ -348,7 +577,7 @@ export default function App() {
         };
       });
     } else {
-      setDraft((prev) => {
+      applyDraftUpdate((prev) => {
         const nextEntry = computeEntryWithField(prev.entries[code], field, expr);
         const nextEntries = { ...prev.entries, [code]: nextEntry };
         return {
@@ -358,37 +587,21 @@ export default function App() {
         };
       });
     }
-    setIsDirty(true);
 
-    if (!moveNext) {
-      setActiveCell(null);
-      return;
-    }
-
-    const rowOrder: (CountFieldKey | 'in')[] = [
-      ...COUNT_COLUMNS.map((c) => c.key),
-      'in',
-    ];
-    const colIdx = rowOrder.indexOf(field);
-    const rowIdx = activeCategories.findIndex((c) => c.code === code);
-    if (colIdx >= 0 && colIdx < rowOrder.length - 1) {
-      setActiveCell({ code, field: rowOrder[colIdx + 1] });
-    } else if (rowIdx < activeCategories.length - 1) {
-      setActiveCell({ code: activeCategories[rowIdx + 1].code, field: rowOrder[0] });
-    } else {
-      setActiveCell(null);
-    }
+    setTypedSeed(null);
+    const nextCell = computeNextCell(activeCell, move);
+    setFocusedCell(nextCell ?? activeCell);
+    setActiveCell(nextCell);
   };
 
   const handleOdChange = (nextItems: OdItem[]) => {
-    setDraft((prev) => ({ ...prev, odItems: nextItems }));
-    setIsDirty(true);
+    applyDraftUpdate((prev) => ({ ...prev, odItems: nextItems }));
   };
 
   const handleAddOrderCode = (rawCode: string) => {
     const cleaned = rawCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, LIMITS.CATEGORY_CODE_MAX);
     if (!cleaned) return;
-    setDraft((prev) => {
+    applyDraftUpdate((prev) => {
       const existsInOd = prev.odItems.some(
         (it) => it.code.trim().toUpperCase() === cleaned,
       );
@@ -405,7 +618,6 @@ export default function App() {
       };
       return { ...prev, odItems: [...prev.odItems, nextItem] };
     });
-    setIsDirty(true);
     setActiveCell({ code: cleaned, field: 'order' });
   };
 
@@ -415,27 +627,16 @@ export default function App() {
       return;
     }
     const copiedEntries = structuredClone(prevRecord.entries);
-    setDraft((prev) => ({
+    applyDraftUpdate((prev) => ({
       ...prev,
       entries: copiedEntries,
       grandTotal: computeGrandTotal(copiedEntries, activeCategories, prev.stockIn),
     }));
-    setIsDirty(true);
     showToast(`Copied counts from ${formatShortDate(prevRecord.dateKey)}`);
   };
 
-  const handleLoadNotebookSample = () => {
-    const sample = structuredClone(NOTEBOOK_SAMPLE_RECORD);
-    setSelectedDate(NOTEBOOK_SAMPLE_DATE);
-    setDraft(sample);
-    const nextLocal = saveLocalRecord(sample);
-    setRecords((prev) => ({ ...prev, ...nextLocal, [NOTEBOOK_SAMPLE_DATE]: sample }));
-    setIsDirty(false);
-    setTab('today');
-    showToast('Loaded 19/12/26 notebook sample');
-  };
-
   const handleDeleteDate = async (dateKey: string) => {
+    pendingCloudRef.current.delete(dateKey);
     const nextLocal = deleteLocalRecord(dateKey);
     setRecords(nextLocal);
     if (user && isOnline && cloudKeys.has(dateKey)) {
@@ -451,8 +652,9 @@ export default function App() {
       }
     }
     if (selectedDate === dateKey) {
-      setDraft(createEmptyRecord(dateKey, settings.items));
-      setIsDirty(false);
+      const empty = createEmptyRecord(dateKey, settings.items);
+      draftRef.current = empty;
+      setDraft(empty);
     }
     showToast(`Deleted ${formatShortDate(dateKey)}`);
   };
@@ -522,19 +724,28 @@ export default function App() {
     : null;
 
   const isToday = selectedDate === toDateKey(new Date());
+  const activeNavIndex = Math.max(
+    0,
+    NAV_ITEMS.findIndex((item) => item.key === tab),
+  );
 
   return (
-    <div className="min-h-screen bg-[#F1F5F9] text-[#0F172A] flex flex-col">
-      {/* Top Bar — Clean 3-zone desktop header / compact 52px mobile header */}
-      <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[52px] lg:h-[64px] flex items-center justify-between gap-8">
-          {/* Zone 1: Single text element wordmark */}
+    <div className="min-h-[100dvh] bg-[#FAFAFF] text-[#1E1B4B] flex flex-col">
+      {/* Top Bar — Rich Royal Purple bar with white wordmark & safe-area padding */}
+      <header className="no-print sticky top-0 z-30 bg-[#6D28D9] border-b border-[#5B21B6] shadow-sm pt-safe">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[54px] lg:h-[64px] flex items-center justify-between gap-8">
+          {/* Zone 1: Taqwa Stock (big white) + by AKTK (small soft white) */}
           <button
             type="button"
             onClick={() => setTab('today')}
-            className="font-display text-lg lg:text-xl font-bold tracking-tight text-[#0F172A] whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-baseline gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            StockBook
+            <span className="font-display text-lg lg:text-xl font-bold tracking-tight text-white">
+              Taqwa Stock
+            </span>
+            <span className="text-[10px] lg:text-[11px] font-semibold tracking-wide text-white/80">
+              by AKTK
+            </span>
           </button>
 
           {/* Zone 2: Desktop single-line nav links */}
@@ -546,14 +757,16 @@ export default function App() {
                   key={item.key}
                   type="button"
                   onClick={() => setTab(item.key)}
-                  className={`relative py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    active ? 'text-[#0F172A]' : 'text-[#475569] hover:text-[#0F172A]'
+                  className={`relative py-2 text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active
+                      ? 'text-white font-semibold'
+                      : 'text-white/75 font-medium hover:text-white'
                   }`}
                 >
                   {item.label}
                   {active && (
                     <span
-                      className="absolute left-0 right-0 -bottom-[17px] h-[2px] bg-[#1D4ED8]"
+                      className="absolute left-0 right-0 -bottom-[17px] h-[2px] bg-white rounded-full"
                       aria-hidden="true"
                     />
                   )}
@@ -562,35 +775,53 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Single primary action */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                if (tab === 'today' || tab === 'od') {
-                  void handleSaveDay();
-                } else {
-                  setTab('today');
-                }
-              }}
-              disabled={isSaving}
-              className="min-h-[38px] lg:min-h-[40px] px-4 rounded-xl bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold hover:bg-[#1E40AF] disabled:opacity-60 inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Save className="w-4 h-4" />
-              <span>
-                {tab === 'today' || tab === 'od'
-                  ? isSaving
-                    ? 'Saving...'
-                    : 'Save Day'
-                  : 'Open Today'}
-              </span>
-            </button>
-          </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 lg:pb-12">
+      {/* Main Content — Swipe left/right across the screen to switch tabs */}
+      <main
+        className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-[calc(84px+env(safe-area-inset-bottom))] lg:pb-12"
+        onTouchStart={(e) => {
+          if (e.touches.length !== 1 || activeCell || shareRecord || menuOpen) {
+            swipeStartRef.current = null;
+            return;
+          }
+          const target = e.target as HTMLElement | null;
+          let blocked = false;
+          if (target) {
+            if (target.closest('input, textarea, select')) {
+              blocked = true;
+            } else {
+              const scrollBox = target.closest<HTMLElement>('[data-scroll-table="true"]');
+              if (scrollBox && scrollBox.scrollWidth > scrollBox.clientWidth + 4) {
+                blocked = true;
+              }
+            }
+          }
+          swipeStartRef.current = {
+            x: e.touches[0].clientX,
+            y: e.touches[0].clientY,
+            time: Date.now(),
+            blocked,
+          };
+        }}
+        onTouchEnd={(e) => {
+          const start = swipeStartRef.current;
+          swipeStartRef.current = null;
+          if (!start || start.blocked || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - start.x;
+          const dy = e.changedTouches[0].clientY - start.y;
+          const dt = Date.now() - start.time;
+          if (dt > 650 || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+
+          const currentIdx = NAV_ITEMS.findIndex((i) => i.key === tab);
+          if (dx < 0 && currentIdx < NAV_ITEMS.length - 1) {
+            setTab(NAV_ITEMS[currentIdx + 1].key);
+          } else if (dx > 0 && currentIdx > 0) {
+            setTab(NAV_ITEMS[currentIdx - 1].key);
+          }
+        }}
+      >
         {/* Offline notice */}
         {!isOnline && (
           <div className="no-print mb-4 px-4 py-2.5 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] text-xs font-medium flex items-center gap-2">
@@ -604,7 +835,7 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className="no-print fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#0F172A] text-white text-xs sm:text-sm font-medium shadow-lg whitespace-nowrap"
+            className="no-print fixed bottom-[calc(74px+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#1E1B4B] text-white text-xs sm:text-sm font-medium shadow-lg whitespace-nowrap"
           >
             {toast}
           </div>
@@ -620,22 +851,21 @@ export default function App() {
                   type="button"
                   onClick={() => switchToDate(shiftDateKey(selectedDate, -1))}
                   aria-label="Previous day"
-                  className="min-w-[44px] min-h-[44px] rounded-xl border border-[#E2E8F0] bg-white flex items-center justify-center text-[#0F172A] hover:bg-[#F3F4F6] cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] rounded-xl border border-[#E9E5F5] bg-white flex items-center justify-center text-[#1E1B4B] hover:bg-[#F3F4F6] cursor-pointer"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
 
-                <label className="relative flex-1 sm:flex-none min-h-[44px] px-4 rounded-xl border border-[#E2E8F0] bg-white flex items-center justify-between gap-3 cursor-pointer hover:border-[#1D4ED8] transition-colors">
+                <label className="relative flex-1 sm:flex-none min-h-[44px] px-4 rounded-xl border border-[#E9E5F5] bg-white flex items-center justify-between gap-3 cursor-pointer hover:border-[#7C3AED] transition-colors">
                   <div className="min-w-0">
-                    <div className="font-mono text-sm font-semibold text-[#0F172A] leading-tight">
+                    <div className="font-mono text-sm font-semibold text-[#1E1B4B] leading-tight">
                       {formatShortDate(selectedDate)}
                     </div>
-                    <div className="text-[11px] text-[#475569] leading-tight">
+                    <div className="text-[11px] text-[#5B5675] leading-tight">
                       {getWeekdayName(selectedDate)}
-                      {isDirty ? ' · Unsaved' : records[selectedDate] ? ' · Saved' : ' · Blank'}
                     </div>
                   </div>
-                  <CalendarDays className="w-4 h-4 text-[#475569] shrink-0" />
+                  <CalendarDays className="w-4 h-4 text-[#5B5675] shrink-0" />
                   <input
                     type="date"
                     value={selectedDate}
@@ -649,7 +879,7 @@ export default function App() {
                   type="button"
                   onClick={() => switchToDate(shiftDateKey(selectedDate, 1))}
                   aria-label="Next day"
-                  className="min-w-[44px] min-h-[44px] rounded-xl border border-[#E2E8F0] bg-white flex items-center justify-center text-[#0F172A] hover:bg-[#F3F4F6] cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] rounded-xl border border-[#E9E5F5] bg-white flex items-center justify-center text-[#1E1B4B] hover:bg-[#F3F4F6] cursor-pointer"
                 >
                   <ChevronRight className="w-5 h-5" />
                 </button>
@@ -658,7 +888,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => switchToDate(toDateKey(new Date()))}
-                    className="min-h-[44px] px-3 rounded-xl border border-[#E2E8F0] bg-white text-xs font-semibold text-[#0F172A] hover:bg-[#F3F4F6] cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] px-3 rounded-xl border border-[#E9E5F5] bg-white text-xs font-semibold text-[#1E1B4B] hover:bg-[#F3F4F6] cursor-pointer whitespace-nowrap"
                   >
                     Today
                   </button>
@@ -671,25 +901,16 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleCopyPreviousDay}
-                    className="min-h-[40px] px-3.5 rounded-xl border border-[#E2E8F0] bg-white text-xs font-semibold text-[#0F172A] hover:bg-[#F1F5F9] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    className="min-h-[40px] px-3.5 rounded-xl border border-[#E9E5F5] bg-white text-xs font-semibold text-[#1E1B4B] hover:bg-[#FAFAFF] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     <span>Copy Prev</span>
                   </button>
                 )}
-                {!records[selectedDate] && colTotals.total === 0 && (
-                  <button
-                    type="button"
-                    onClick={handleLoadNotebookSample}
-                    className="min-h-[40px] px-3.5 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] text-xs font-semibold text-[#1E40AF] hover:bg-[#DBEAFE] cursor-pointer whitespace-nowrap"
-                  >
-                    Load 19/12/26 Sample
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => setTab('od')}
-                  className="min-h-[40px] px-4 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] text-xs font-bold text-[#1E40AF] hover:bg-[#DBEAFE] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] px-4 rounded-xl border border-[#DDD6FE] bg-[#F5F3FF] text-xs font-bold text-[#6D28D9] hover:bg-[#EDE9FE] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <ClipboardList className="w-3.5 h-3.5" />
                   <span>{orderTotal > 0 ? `Order · ${orderTotal}` : 'Order'}</span>
@@ -702,7 +923,7 @@ export default function App() {
                       grandTotal: computeGrandTotal(draft.entries, activeCategories, draft.stockIn),
                     })
                   }
-                  className="min-h-[40px] px-3.5 rounded-xl border border-[#E2E8F0] bg-white text-xs font-semibold text-[#0F172A] hover:bg-[#F1F5F9] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] px-3.5 rounded-xl border border-[#E9E5F5] bg-white text-xs font-semibold text-[#1E1B4B] hover:bg-[#FAFAFF] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Share2 className="w-3.5 h-3.5" />
                   <span>Share</span>
@@ -714,14 +935,14 @@ export default function App() {
                     aria-label="More options"
                     aria-haspopup="menu"
                     aria-expanded={menuOpen}
-                    className="min-w-[40px] min-h-[40px] rounded-xl border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F1F5F9] inline-flex items-center justify-center cursor-pointer"
+                    className="min-w-[40px] min-h-[40px] rounded-xl border border-[#E9E5F5] bg-white text-[#1E1B4B] hover:bg-[#FAFAFF] inline-flex items-center justify-center cursor-pointer"
                   >
                     <MoreVertical className="w-4 h-4" />
                   </button>
                   {menuOpen && (
                     <div
                       role="menu"
-                      className="absolute right-0 mt-2 w-60 rounded-2xl border border-[#E2E8F0] bg-white shadow-xl p-1.5 z-50"
+                      className="absolute right-0 mt-2 w-60 rounded-2xl border border-[#E9E5F5] bg-white shadow-xl p-1.5 z-50"
                     >
                       {!user ? (
                         <button
@@ -731,25 +952,25 @@ export default function App() {
                             setMenuOpen(false);
                             void handleSignIn();
                           }}
-                          className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left flex items-center gap-3 hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left flex items-center gap-3 hover:bg-[#FAFAFF] transition-colors cursor-pointer"
                         >
-                          <CloudUpload className="w-4 h-4 text-[#1E40AF] shrink-0" />
+                          <CloudUpload className="w-4 h-4 text-[#6D28D9] shrink-0" />
                           <div className="min-w-0">
-                            <div className="text-sm font-bold text-[#0F172A] leading-tight">
+                            <div className="text-sm font-bold text-[#1E1B4B] leading-tight">
                               Backup to cloud
                             </div>
-                            <div className="text-[11px] text-[#475569] leading-tight mt-0.5">
+                            <div className="text-[11px] text-[#5B5675] leading-tight mt-0.5">
                               Sign in with Google
                             </div>
                           </div>
                         </button>
                       ) : (
                         <>
-                          <div className="px-3 py-2 border-b border-[#E2E8F0] mb-1">
-                            <div className="text-xs font-bold text-[#0F172A] truncate">
+                          <div className="px-3 py-2 border-b border-[#E9E5F5] mb-1">
+                            <div className="text-xs font-bold text-[#1E1B4B] truncate">
                               Cloud backup active
                             </div>
-                            <div className="text-[11px] text-[#475569] truncate">
+                            <div className="text-[11px] text-[#5B5675] truncate">
                               {user.email}
                             </div>
                           </div>
@@ -762,10 +983,10 @@ export default function App() {
                                 setMenuOpen(false);
                                 void handleSyncLocalToCloud();
                               }}
-                              className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left flex items-center gap-3 hover:bg-[#F1F5F9] disabled:opacity-50 transition-colors cursor-pointer"
+                              className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left flex items-center gap-3 hover:bg-[#FAFAFF] disabled:opacity-50 transition-colors cursor-pointer"
                             >
-                              <Cloud className="w-4 h-4 text-[#1E40AF] shrink-0" />
-                              <span className="text-sm font-semibold text-[#0F172A]">
+                              <Cloud className="w-4 h-4 text-[#6D28D9] shrink-0" />
+                              <span className="text-sm font-semibold text-[#1E1B4B]">
                                 Sync {localUnsyncedCount} saved {localUnsyncedCount === 1 ? 'day' : 'days'}
                               </span>
                             </button>
@@ -791,16 +1012,16 @@ export default function App() {
             </div>
 
             {/* Print header shown only on paper/PDF export */}
-            <div className="hidden print:block pb-2 border-b border-[#0F172A]">
+            <div className="hidden print:block pb-2 border-b border-[#1E1B4B]">
               <h1 className="text-xl font-bold">
-                {settings.shopName || 'StockBook'} — {formatShortDate(selectedDate)} ({getWeekdayName(selectedDate)})
+                {settings.shopName || 'Taqwa Stock by AKTK'} — {formatShortDate(selectedDate)} ({getWeekdayName(selectedDate)})
               </h1>
             </div>
 
             {/* Full-width main counting register */}
             <div className="w-full">
               {isLoadingCloud ? (
-                <div className="bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-3 animate-pulse">
+                <div className="bg-white border border-[#E9E5F5] rounded-2xl p-6 space-y-3 animate-pulse">
                   {[1, 2, 3, 4, 5, 6].map((n) => (
                     <div key={n} className="h-11 rounded-lg bg-[#F1F3F6]" />
                   ))}
@@ -813,7 +1034,16 @@ export default function App() {
                     grandTotal: computeGrandTotal(draft.entries, activeCategories, draft.stockIn),
                   }}
                   prevRecord={prevRecord}
-                  onCellTap={(code, field) => setActiveCell({ code, field })}
+                  focusedCell={
+                    focusedCell && focusedCell.field !== 'order'
+                      ? { code: focusedCell.code, field: focusedCell.field }
+                      : null
+                  }
+                  onCellTap={(code, field) => {
+                    setTypedSeed(null);
+                    setFocusedCell({ code, field });
+                    setActiveCell({ code, field });
+                  }}
                 />
               )}
             </div>
@@ -831,7 +1061,6 @@ export default function App() {
             }}
             onShareDate={(rec) => setShareRecord(rec)}
             onDeleteDate={(dateKey) => void handleDeleteDate(dateKey)}
-            onLoadSample={handleLoadNotebookSample}
           />
         )}
 
@@ -840,18 +1069,17 @@ export default function App() {
           <div className="max-w-2xl space-y-5">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-2xl font-bold text-[#0F172A] leading-tight">
+                <h2 className="font-display text-2xl font-bold text-[#1E1B4B] leading-tight">
                   Order Count
                 </h2>
-                <p className="text-xs font-medium text-[#475569] mt-0.5">
+                <p className="text-xs font-medium text-[#5B5675] mt-0.5">
                   {formatShortDate(selectedDate)} · {getWeekdayName(selectedDate)}
-                  {isDirty ? ' · Unsaved' : ''}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setTab('today')}
-                className="min-h-[44px] px-4 rounded-xl border border-[#E2E8F0] bg-white text-sm font-bold text-[#0F172A] hover:bg-[#F1F5F9] cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
+                className="min-h-[44px] px-4 rounded-xl border border-[#E9E5F5] bg-white text-sm font-bold text-[#1E1B4B] hover:bg-[#FAFAFF] cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
               >
                 <ChevronLeft className="w-4 h-4" />
                 <span>Back to Count</span>
@@ -860,7 +1088,12 @@ export default function App() {
             <OrderCountTable
               categories={settings.items}
               odItems={draft.odItems}
-              onCellTap={(code) => setActiveCell({ code, field: 'order' })}
+              focusedCode={focusedCell?.field === 'order' ? focusedCell.code : null}
+              onCellTap={(code) => {
+                setTypedSeed(null);
+                setFocusedCell({ code, field: 'order' });
+                setActiveCell({ code, field: 'order' });
+              }}
               onAddCode={handleAddOrderCode}
             />
             <OdChecklist
@@ -882,17 +1115,32 @@ export default function App() {
             onSignIn={() => void handleSignIn()}
             onSignOut={() => void handleSignOut()}
             onSyncLocalToCloud={() => void handleSyncLocalToCloud()}
-            onLoadSample={handleLoadNotebookSample}
           />
         )}
       </main>
 
-      {/* Mobile Bottom Tab Bar (Thumb-zone navigation, 64px height) */}
+      {/* Mobile Bottom Tab Bar — Clean tap navigation with animated indicator */}
       <nav
         aria-label="Mobile navigation"
-        className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2E8F0] pb-safe"
+        className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E9E5F5] pb-safe select-none"
       >
-        <div className="grid grid-cols-4 h-[60px]">
+        <div className="relative grid grid-cols-4 h-[62px]">
+          {/* Animated sliding indicator bar */}
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute top-0 left-0 w-1/4 h-[3px] flex justify-center transition-transform duration-200 ease-out ${NAV_INDICATOR_POS[activeNavIndex]}`}
+          >
+            <span className="w-10 h-full rounded-b-full bg-[#7C3AED]" />
+          </span>
+
+          {/* Soft sliding background highlight */}
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-y-1.5 left-0 w-1/4 px-1.5 transition-transform duration-200 ease-out ${NAV_INDICATOR_POS[activeNavIndex]}`}
+          >
+            <span className="block w-full h-full rounded-xl bg-[#F5F3FF]" />
+          </span>
+
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = tab === item.key;
@@ -901,12 +1149,14 @@ export default function App() {
                 key={item.key}
                 type="button"
                 onClick={() => setTab(item.key)}
-                className={`flex flex-col items-center justify-center gap-0.5 min-h-[48px] transition-colors cursor-pointer ${
-                  active ? 'text-[#1E40AF]' : 'text-[#6B7280]'
+                className={`relative z-10 flex flex-col items-center justify-center gap-1 min-h-[48px] transition-colors cursor-pointer ${
+                  active ? 'text-[#7C3AED]' : 'text-[#64748B]'
                 }`}
               >
-                <Icon className="w-5 h-5" strokeWidth={active ? 2.25 : 1.75} />
-                <span className="text-[11px] font-medium leading-none">{item.label}</span>
+                <Icon className="w-5 h-5" strokeWidth={active ? 2.5 : 1.75} />
+                <span className={`text-[11px] leading-none ${active ? 'font-bold' : 'font-medium'}`}>
+                  {item.label}
+                </span>
               </button>
             );
           })}
@@ -923,23 +1173,28 @@ export default function App() {
         initialExpr={
           !activeCell
             ? ''
-            : activeCell.field === 'order'
-              ? draft.odItems
-                  .filter(
-                    (it) =>
-                      it.code.trim().toUpperCase() === activeCell.code.trim().toUpperCase() &&
-                      parseBatchExpression(it.qty).value > 0,
-                  )
-                  .map((it) => it.qty)
-                  .join(' + ')
-              : activeCell.field === 'in'
-                ? (draft.stockIn ?? [])
-                    .filter((it) => it.code === activeCell.code && it.qty > 0)
-                    .map((it) => it.qtyExpr || String(it.qty))
+            : typedSeed !== null
+              ? typedSeed
+              : activeCell.field === 'order'
+                ? draft.odItems
+                    .filter(
+                      (it) =>
+                        it.code.trim().toUpperCase() === activeCell.code.trim().toUpperCase() &&
+                        parseBatchExpression(it.qty).value > 0,
+                    )
+                    .map((it) => it.qty)
                     .join(' + ')
-                : (draft.entries[activeCell.code] ?? EMPTY_ENTRY)[`${activeCell.field}Expr` as const]
+                : activeCell.field === 'in'
+                  ? (draft.stockIn ?? [])
+                      .filter((it) => it.code === activeCell.code && it.qty > 0)
+                      .map((it) => it.qtyExpr || String(it.qty))
+                      .join(' + ')
+                  : (draft.entries[activeCell.code] ?? EMPTY_ENTRY)[`${activeCell.field}Expr` as const]
         }
-        onClose={() => setActiveCell(null)}
+        onClose={() => {
+          setTypedSeed(null);
+          setActiveCell(null);
+        }}
         onCommit={handleCommitCell}
       />
 

@@ -49,6 +49,31 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Configure safe-area status bar and navigation bar (no overlap)
+        run: |
+          node -e '
+          const fs = require("fs");
+          const stylesPath = "android/app/src/main/res/values/styles.xml";
+          if (!fs.existsSync(stylesPath)) process.exit(0);
+          let xml = fs.readFileSync(stylesPath, "utf8");
+          const additions = [
+            "        <item name=\"android:statusBarColor\">#6D28D9</item>",
+            "        <item name=\"android:windowLightStatusBar\">false</item>",
+            "        <item name=\"android:navigationBarColor\">#FFFFFF</item>",
+            "        <item name=\"android:windowLightNavigationBar\">true</item>",
+            "        <item name=\"android:fitsSystemWindows\">true</item>",
+            "        <item name=\"android:windowOptOutEdgeToEdgeEnforcement\">true</item>"
+          ].join("\n");
+          if (!xml.includes("windowOptOutEdgeToEdgeEnforcement")) {
+            xml = xml.replace(
+              /(<style[^>]*name="AppTheme\.NoActionBar"[^>]*>[\s\S]*?)(\s*<\/style>)/,
+              "$1\n" + additions + "$2"
+            );
+            fs.writeFileSync(stylesPath, xml, "utf8");
+            console.log("Updated styles.xml for safe system bars");
+          }
+          '
+
       - name: Ensure Android SDK licenses are accepted
         run: |
           if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
@@ -62,12 +87,12 @@ jobs:
           ./gradlew assembleDebug --no-daemon
 
       - name: Rename APK for easy download
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk StockBook.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Taqwa-Stock-by-AKTK.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: StockBook-APK
-          path: StockBook.apk
+          name: Taqwa-Stock-by-AKTK
+          path: Taqwa-Stock-by-AKTK.apk
           if-no-files-found: error
           retention-days: 30

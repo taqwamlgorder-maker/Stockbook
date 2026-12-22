@@ -5,14 +5,14 @@
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "Space Grotesk", "Plus Jakarta Sans", system-ui, sans-serif;
 
-  --color-canvas: #F1F5F9;
+  --color-canvas: #FAFAFF;
   --color-surface: #FFFFFF;
-  --color-ink: #0F172A;
-  --color-muted: #475569;
-  --color-hairline: #E2E8F0;
-  --color-brass: #1D4ED8;
-  --color-brass-strong: #1E40AF;
-  --color-brass-soft: #EFF6FF;
+  --color-ink: #1E1B4B;
+  --color-muted: #5B5675;
+  --color-hairline: #E9E5F5;
+  --color-brass: #7C3AED;
+  --color-brass-strong: #6D28D9;
+  --color-brass-soft: #F5F3FF;
 }
 
 @layer base {
@@ -22,6 +22,7 @@
     background-color: var(--color-canvas);
     color: var(--color-ink);
     -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: contain;
   }
 
   h1,
@@ -38,11 +39,11 @@
 }
 
 .pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px));
 }
 
 .pt-safe {
-  padding-top: env(safe-area-inset-top);
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 @media print {

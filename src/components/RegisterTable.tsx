@@ -12,6 +12,7 @@ interface RegisterTableProps {
   categories: CategoryItem[];
   record: DailyCountRecord;
   prevRecord: DailyCountRecord | null;
+  focusedCell?: { code: string; field: CountFieldKey | 'in' } | null;
   onCellTap: (code: string, field: CountFieldKey | 'in') => void;
 }
 
@@ -19,16 +20,27 @@ export function RegisterTable({
   categories,
   record,
   prevRecord,
+  focusedCell,
   onCellTap,
 }: RegisterTableProps) {
   const activeCategories = categories.filter((c) => c.active);
   const colTotals = computeColumnTotals(record.entries, activeCategories);
   const stockInTotals = computeStockInTotals(record.stockIn);
 
+  const hasRowCount = (entry: CategoryEntry, inQty: number) =>
+    inQty > 0 ||
+    entry.total > 0 ||
+    entry.displayExpr.trim().length > 0 ||
+    entry.boxExpr.trim().length > 0 ||
+    entry.trayExpr.trim().length > 0 ||
+    entry.transferExpr.trim().length > 0 ||
+    entry.repairExpr.trim().length > 0;
+
   const renderCell = (entry: CategoryEntry, code: string, field: CountFieldKey) => {
     const expr = entry[`${field}Expr` as const];
     const parsed = parseBatchExpression(expr);
     const hasMulti = parsed.terms.length > 1;
+    const isFocused = focusedCell?.code === code && focusedCell?.field === field;
 
     if (field === 'tray') {
       const displayVal = parseBatchExpression(entry.displayExpr).value;
@@ -37,14 +49,17 @@ export function RegisterTable({
       const isEmpty = trayVal === 0 && displayVal === 0 && !expr.trim();
 
       return (
-        <td key={field} className="p-1 sm:p-1.5 align-middle border-b border-[#E2E8F0]">
+        <td key={field} className="p-1 sm:p-1.5 align-middle border-b border-[#E9E5F5]">
           <button
             type="button"
             onClick={() => onCellTap(code, field)}
-            className={`w-full min-h-[58px] sm:min-h-[62px] px-2.5 py-2 rounded-lg text-right flex flex-col justify-center items-end transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] ${
-              isEmpty
-                ? 'text-[#9CA3AF] hover:bg-[#F3F4F6]'
-                : 'bg-[#EFF6FF]/60 text-[#0F172A] hover:bg-[#DBEAFE]/60'
+            data-cell-key={`${code}:${field}`}
+            className={`w-full min-h-[58px] sm:min-h-[62px] px-2.5 py-2 rounded-lg text-right flex flex-col justify-center items-end transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] ${
+              isFocused
+                ? 'ring-2 ring-[#7C3AED] bg-[#F5F3FF] text-[#1E1B4B]'
+                : isEmpty
+                  ? 'text-[#9CA3AF] hover:bg-[#F3F4F6]'
+                  : 'bg-[#F5F3FF]/60 text-[#1E1B4B] hover:bg-[#EDE9FE]/60'
             }`}
             aria-label={`Edit ${code} tray, tray count ${trayVal}, display plus tray ${combined}`}
           >
@@ -52,7 +67,7 @@ export function RegisterTable({
               {isEmpty ? '—' : trayVal}
             </span>
             {!isEmpty && (displayVal > 0 || hasMulti) && (
-              <span className="font-mono tabular-nums text-[11px] font-bold leading-tight text-[#1E40AF] truncate max-w-full mt-0.5">
+              <span className="font-mono tabular-nums text-[11px] font-bold leading-tight text-[#6D28D9] truncate max-w-full mt-0.5">
                 {displayVal > 0 && hasMulti
                   ? `${parsed.terms.join('+')} · D+T ${combined}`
                   : displayVal > 0
@@ -68,14 +83,17 @@ export function RegisterTable({
     const isEmpty = parsed.value === 0 && !expr.trim();
 
     return (
-      <td key={field} className="p-1 sm:p-1.5 align-middle border-b border-[#E2E8F0]">
+      <td key={field} className="p-1 sm:p-1.5 align-middle border-b border-[#E9E5F5]">
         <button
           type="button"
           onClick={() => onCellTap(code, field)}
-          className={`w-full min-h-[58px] sm:min-h-[62px] px-2.5 py-2 rounded-lg text-right flex flex-col justify-center items-end transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] ${
-            isEmpty
-              ? 'text-[#9CA3AF] hover:bg-[#F3F4F6]'
-              : 'bg-white text-[#0F172A] hover:bg-[#EFF6FF]'
+          data-cell-key={`${code}:${field}`}
+          className={`w-full min-h-[58px] sm:min-h-[62px] px-2.5 py-2 rounded-lg text-right flex flex-col justify-center items-end transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] ${
+            isFocused
+              ? 'ring-2 ring-[#7C3AED] bg-[#F5F3FF] text-[#1E1B4B]'
+              : isEmpty
+                ? 'text-[#9CA3AF] hover:bg-[#F3F4F6]'
+                : 'bg-white text-[#1E1B4B] hover:bg-[#F5F3FF]'
           }`}
           aria-label={`Edit ${code} ${field}, current value ${parsed.value}`}
         >
@@ -83,7 +101,7 @@ export function RegisterTable({
             {isEmpty ? '—' : parsed.value}
           </span>
           {hasMulti && (
-            <span className="font-mono tabular-nums text-xs font-bold leading-tight text-[#475569] truncate max-w-full mt-0.5">
+            <span className="font-mono tabular-nums text-xs font-bold leading-tight text-[#5B5675] truncate max-w-full mt-0.5">
               {parsed.terms.join('+')}
             </span>
           )}
@@ -93,18 +111,18 @@ export function RegisterTable({
   };
 
   return (
-    <div className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden">
-      <div className="overflow-x-auto">
+    <div className="bg-white border border-[#E9E5F5] rounded-2xl overflow-hidden shadow-[0_1px_3px_rgba(76,29,149,0.06)]">
+      <div className="overflow-x-auto" data-scroll-table="true">
         <table className="w-full min-w-[700px] border-collapse">
           <thead>
-            <tr className="bg-[#F1F5F9] border-b border-[#E2E8F0]">
-              <th className="sticky left-0 z-10 bg-[#F1F5F9] text-left px-4 py-3.5 text-sm font-bold text-[#0F172A] tracking-wide whitespace-nowrap">
+            <tr className="bg-[#FAFAFF] border-b border-[#E9E5F5]">
+              <th className="sticky left-0 z-10 bg-[#FAFAFF] text-left px-4 py-3.5 text-sm font-bold text-[#1E1B4B] tracking-wide whitespace-nowrap">
                 Item
               </th>
               {COUNT_COLUMNS.map((col) => (
                 <th
                   key={col.key}
-                  className="text-right px-3 py-3.5 text-sm font-bold text-[#0F172A] tracking-wide whitespace-nowrap"
+                  className="text-right px-3 py-3.5 text-sm font-bold text-[#1E1B4B] tracking-wide whitespace-nowrap"
                 >
                   {col.label}
                 </th>
@@ -112,12 +130,12 @@ export function RegisterTable({
               <th className="text-right px-3 py-3.5 text-sm font-bold text-[#047857] tracking-wide whitespace-nowrap">
                 In
               </th>
-              <th className="text-right px-4 py-3.5 text-sm font-bold text-[#0F172A] bg-[#EFF6FF] tracking-wide whitespace-nowrap">
+              <th className="text-right px-4 py-3.5 text-sm font-bold text-[#1E1B4B] bg-[#F5F3FF] tracking-wide whitespace-nowrap">
                 Total
               </th>
               {prevRecord && (
-                <th className="text-right px-3 py-3.5 text-sm font-bold text-[#0F172A] tracking-wide whitespace-nowrap">
-                  Diff
+                <th className="text-right px-3 py-3.5 text-sm font-bold text-[#7C3AED] tracking-wide whitespace-nowrap">
+                  Sell
                 </th>
               )}
             </tr>
@@ -130,32 +148,36 @@ export function RegisterTable({
               const inQty = stockInTotals.byCode[cat.code] ?? 0;
               const rowTotal = entry.total + inQty;
               const hasPrev = prevRecord && typeof prevEntryTotal === 'number';
-              const diff = hasPrev ? rowTotal - (prevEntryTotal + prevInQty) : 0;
+              const hasToday = hasRowCount(entry, inQty);
+              const sold = hasPrev ? (prevEntryTotal + prevInQty) - rowTotal : 0;
 
               return (
                 <tr key={cat.code} className="group hover:bg-[#FAFBFD] transition-colors">
                   <th
                     scope="row"
-                    className="sticky left-0 z-10 bg-white group-hover:bg-[#FAFBFD] text-left px-4 py-2.5 border-b border-[#E2E8F0] whitespace-nowrap transition-colors"
+                    className="sticky left-0 z-10 bg-white group-hover:bg-[#FAFBFD] text-left px-4 py-2.5 border-b border-[#E9E5F5] whitespace-nowrap transition-colors"
                   >
-                    <div className="font-mono text-base sm:text-lg font-bold text-[#0F172A]">
+                    <div className="font-mono text-base sm:text-lg font-bold text-[#1E1B4B]">
                       {cat.code}
                     </div>
                     {cat.label && cat.label !== cat.code && (
-                      <div className="text-xs font-bold text-[#475569] truncate max-w-[120px]">
+                      <div className="text-xs font-bold text-[#5B5675] truncate max-w-[120px]">
                         {cat.label}
                       </div>
                     )}
                   </th>
                   {COUNT_COLUMNS.map((col) => renderCell(entry, cat.code, col.key))}
-                  <td className="p-1 sm:p-1.5 align-middle border-b border-[#E2E8F0]">
+                  <td className="p-1 sm:p-1.5 align-middle border-b border-[#E9E5F5]">
                     <button
                       type="button"
                       onClick={() => onCellTap(cat.code, 'in')}
+                      data-cell-key={`${cat.code}:in`}
                       className={`w-full min-h-[58px] sm:min-h-[62px] px-2.5 py-2 rounded-lg text-right flex flex-col justify-center items-end transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#047857] ${
-                        inQty > 0
-                          ? 'bg-white text-[#047857] hover:bg-[#ECFDF5]'
-                          : 'text-[#9CA3AF] hover:bg-[#F3F4F6]'
+                        focusedCell?.code === cat.code && focusedCell?.field === 'in'
+                          ? 'ring-2 ring-[#7C3AED] bg-[#F5F3FF] text-[#047857]'
+                          : inQty > 0
+                            ? 'bg-white text-[#047857] hover:bg-[#ECFDF5]'
+                            : 'text-[#9CA3AF] hover:bg-[#F3F4F6]'
                       }`}
                       aria-label={`Edit ${cat.code} stock in, current value ${inQty}`}
                     >
@@ -164,20 +186,28 @@ export function RegisterTable({
                       </span>
                     </button>
                   </td>
-                  <td className="text-right px-4 py-2.5 border-b border-[#E2E8F0] bg-[#EFF6FF]/70 font-mono tabular-nums text-xl sm:text-2xl font-bold text-[#0F172A] whitespace-nowrap">
+                  <td className="text-right px-4 py-2.5 border-b border-[#E9E5F5] bg-[#F5F3FF]/70 font-mono tabular-nums text-xl sm:text-2xl font-bold text-[#1E1B4B] whitespace-nowrap">
                     {rowTotal}
                   </td>
                   {prevRecord && (
                     <td
-                      className={`text-right px-3 py-2.5 border-b border-[#E2E8F0] font-mono tabular-nums text-sm sm:text-base font-bold whitespace-nowrap ${
-                        diff === 0
-                          ? 'text-[#475569]'
-                          : diff > 0
-                            ? 'text-[#047857]'
-                            : 'text-[#B91C1C]'
+                      className={`text-right px-3 py-2.5 border-b border-[#E9E5F5] font-mono tabular-nums text-base sm:text-lg font-bold whitespace-nowrap ${
+                        !hasToday || !hasPrev
+                          ? 'text-[#9CA3AF]'
+                          : sold === 0
+                            ? 'text-[#5B5675]'
+                            : sold > 0
+                              ? 'text-[#7C3AED]'
+                              : 'text-[#047857]'
                       }`}
                     >
-                      {diff === 0 ? '=' : diff > 0 ? `+${diff}` : diff}
+                      {!hasToday || !hasPrev
+                        ? '—'
+                        : sold === 0
+                          ? '0'
+                          : sold > 0
+                            ? sold
+                            : `+${Math.abs(sold)}`}
                     </td>
                   )}
                 </tr>
@@ -185,10 +215,10 @@ export function RegisterTable({
             })}
           </tbody>
           <tfoot>
-            <tr className="bg-[#F1F5F9] font-mono tabular-nums">
+            <tr className="bg-[#FAFAFF] font-mono tabular-nums">
               <th
                 scope="row"
-                className="sticky left-0 z-10 bg-[#F1F5F9] text-left px-4 py-4 text-sm font-bold text-[#0F172A] whitespace-nowrap"
+                className="sticky left-0 z-10 bg-[#FAFAFF] text-left px-4 py-4 text-sm font-bold text-[#1E1B4B] whitespace-nowrap"
               >
                 Grand Total
               </th>
@@ -197,12 +227,12 @@ export function RegisterTable({
                   return (
                     <td
                       key={col.key}
-                      className="text-right px-3 py-4 whitespace-nowrap bg-[#EFF6FF]/60"
+                      className="text-right px-3 py-4 whitespace-nowrap bg-[#F5F3FF]/60"
                     >
-                      <div className="text-lg sm:text-xl font-bold text-[#0F172A] leading-tight">
+                      <div className="text-lg sm:text-xl font-bold text-[#1E1B4B] leading-tight">
                         {colTotals.tray}
                       </div>
-                      <div className="text-[11px] font-bold text-[#1E40AF] leading-tight mt-0.5">
+                      <div className="text-[11px] font-bold text-[#6D28D9] leading-tight mt-0.5">
                         D+T {colTotals.display + colTotals.tray}
                       </div>
                     </td>
@@ -211,7 +241,7 @@ export function RegisterTable({
                 return (
                   <td
                     key={col.key}
-                    className="text-right px-3 py-4 text-lg sm:text-xl font-bold text-[#0F172A] whitespace-nowrap"
+                    className="text-right px-3 py-4 text-lg sm:text-xl font-bold text-[#1E1B4B] whitespace-nowrap"
                   >
                     {colTotals[col.key]}
                   </td>
@@ -220,22 +250,33 @@ export function RegisterTable({
               <td className="text-right px-3 py-4 text-lg sm:text-xl font-bold text-[#047857] whitespace-nowrap">
                 {stockInTotals.total > 0 ? `+${stockInTotals.total}` : '0'}
               </td>
-              <td className="text-right px-4 py-4 text-2xl sm:text-3xl font-bold text-[#1E40AF] bg-[#EFF6FF] whitespace-nowrap">
+              <td className="text-right px-4 py-4 text-2xl sm:text-3xl font-bold text-[#6D28D9] bg-[#F5F3FF] whitespace-nowrap">
                 {colTotals.total + stockInTotals.total}
               </td>
               {prevRecord && (() => {
-                const grandDiff = (colTotals.total + stockInTotals.total) - prevRecord.grandTotal;
+                const todayHasAny = activeCategories.some((cat) =>
+                  hasRowCount(record.entries[cat.code] ?? EMPTY_ENTRY, stockInTotals.byCode[cat.code] ?? 0),
+                );
+                const grandSold = prevRecord.grandTotal - (colTotals.total + stockInTotals.total);
                 return (
                   <td
-                    className={`text-right px-3 py-4 text-sm sm:text-base font-bold whitespace-nowrap ${
-                      grandDiff === 0
-                        ? 'text-[#475569]'
-                        : grandDiff > 0
-                          ? 'text-[#047857]'
-                          : 'text-[#B91C1C]'
+                    className={`text-right px-3 py-4 text-lg sm:text-xl font-bold whitespace-nowrap ${
+                      !todayHasAny
+                        ? 'text-[#9CA3AF]'
+                        : grandSold === 0
+                          ? 'text-[#5B5675]'
+                          : grandSold > 0
+                            ? 'text-[#7C3AED]'
+                            : 'text-[#047857]'
                     }`}
                   >
-                    {grandDiff === 0 ? '=' : grandDiff > 0 ? `+${grandDiff}` : grandDiff}
+                    {!todayHasAny
+                      ? '—'
+                      : grandSold === 0
+                        ? '0'
+                        : grandSold > 0
+                          ? grandSold
+                          : `+${Math.abs(grandSold)}`}
                   </td>
                 );
               })()}
@@ -245,7 +286,7 @@ export function RegisterTable({
       </div>
 
       {prevRecord && (
-        <div className="px-4 py-2.5 border-t border-[#E2E8F0] flex justify-end text-sm font-bold text-[#475569]">
+        <div className="px-4 py-2.5 border-t border-[#E9E5F5] flex justify-end text-sm font-bold text-[#5B5675]">
           <span className="font-mono tabular-nums">
             Previous ({prevRecord.dateKey.slice(5)}): {prevRecord.grandTotal}
           </span>
