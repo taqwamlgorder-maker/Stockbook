@@ -189,11 +189,11 @@ export function buildSummaryText(
     const prevRowTotal = prevRecord && typeof prevTotal === 'number' ? prevTotal + prevIn : null;
     const diffText =
       prevRowTotal !== null
-        ? prevRowTotal - rowTotal === 0
+        ? prevRowTotal - e.total === 0
           ? ' (=)'
-          : prevRowTotal - rowTotal > 0
-            ? ` (Sell ${prevRowTotal - rowTotal})`
-            : ` (+${rowTotal - prevRowTotal})`
+          : prevRowTotal - e.total > 0
+            ? ` (Sell ${prevRowTotal - e.total})`
+            : ` (+${e.total - prevRowTotal})`
         : '';
     const parts: string[] = [];
     if (e.display > 0) parts.push(`Disp ${e.display}`);

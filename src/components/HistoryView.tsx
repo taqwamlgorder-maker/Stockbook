@@ -84,7 +84,9 @@ export function HistoryView({
           {filteredList.map((rec) => {
             const fullIdx = sortedList.findIndex((item) => item.dateKey === rec.dateKey);
             const prevRec = fullIdx >= 0 && fullIdx + 1 < sortedList.length ? sortedList[fullIdx + 1] : null;
-            const delta = prevRec ? rec.grandTotal - prevRec.grandTotal : null;
+            const recInTotal = computeStockInTotals(rec.stockIn).total;
+            const recCountWithoutIn = rec.grandTotal - recInTotal;
+            const delta = prevRec ? recCountWithoutIn - prevRec.grandTotal : null;
 
             return (
               <div

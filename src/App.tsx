@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { signInWithPopup, signOut } from 'firebase/auth';
+import {
+  getRedirectResult,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+} from 'firebase/auth';
 import {
   BookOpenCheck,
   CalendarDays,
@@ -8,7 +13,6 @@ import {
   ClipboardList,
   Cloud,
   CloudUpload,
-  Copy,
   LogOut,
   MoreVertical,
   Settings,
@@ -24,7 +28,13 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { RegisterTable } from './components/RegisterTable';
 import { SettingsView } from './components/SettingsView';
 import { ShareModal } from './components/ShareModal';
-import { auth, googleProvider } from './firebase';
+import {
+  auth,
+  getReadableAuthError,
+  getReadableCloudError,
+  googleProvider,
+  isEmbeddedWebView,
+} from './firebase';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
   deleteCloudRecord,
@@ -37,6 +47,7 @@ import {
   saveCloudRecord,
   saveCloudSettings,
   saveLocalRecord,
+  saveLocalRecordsBatch,
   saveLocalSettings,
 } from './services/stockStorage';
 import {
@@ -69,8 +80,8 @@ interface ActiveCell {
 
 const NAV_ITEMS: { key: TabKey; label: string; icon: typeof BookOpenCheck }[] = [
   { key: 'today', label: 'Today', icon: BookOpenCheck },
-  { key: 'history', label: 'History', icon: CalendarDays },
   { key: 'od', label: 'Order', icon: ClipboardList },
+  { key: 'history', label: 'History', icon: CalendarDays },
   { key: 'settings', label: 'Settings', icon: Settings },
 ];
 
@@ -97,19 +108,25 @@ export default function App() {
   });
 
   const [isSaving, setIsSaving] = useState(false);
+  const [isSigningIn, setIsSigningIn] = useState(false);
   const [isLoadingCloud, setIsLoadingCloud] = useState(false);
   const [activeCell, setActiveCell] = useState<ActiveCell | null>(null);
   const [focusedCell, setFocusedCell] = useState<ActiveCell | null>(null);
   const [typedSeed, setTypedSeed] = useState<string | null>(null);
   const [shareRecord, setShareRecord] = useState<DailyCountRecord | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [cloudKeys, setCloudKeys] = useState<Set<string>>(new Set());
+  const [cloudUpdatedAtMap, setCloudUpdatedAtMap] = useState<Record<string, number>>({});
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number; time: number; blocked: boolean } | null>(null);
   const draftRef = useRef<DailyCountRecord>(draft);
   const pendingCloudRef = useRef<Map<string, DailyCountRecord>>(new Map());
   const flushTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     draftRef.current = draft;
@@ -135,22 +152,52 @@ export default function App() {
     };
   }, [menuOpen]);
 
-  const showToast = useCallback((message: string) => {
+  const showToast = useCallback((message: string, durationMs = 3000) => {
     setToast(message);
-    window.setTimeout(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
       setToast((curr) => (curr === message ? null : curr));
-    }, 2600);
+    }, durationMs);
   }, []);
 
-  // Load cloud records and settings once user authenticates
+  // Complete any redirect-based Google sign-in fallback when returning to the app
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth)
+      .then((result) => {
+        if (active && result?.user) {
+          setCloudError(null);
+          showToast('Signed in with Google');
+        }
+      })
+      .catch((error) => {
+        if (!active) return;
+        const msg = getReadableAuthError(error);
+        if (msg) {
+          setCloudError(msg);
+          showToast(msg, 5500);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [showToast]);
+
+  // Load cloud records, persist merged copy locally, and auto-backup any unsynced local records
   useEffect(() => {
     if (!authReady || !user) {
       setCloudKeys(new Set());
+      setCloudUpdatedAtMap({});
+      setPendingSyncCount(0);
+      setLastSyncedAt(null);
       return;
     }
 
     let cancelled = false;
     setIsLoadingCloud(true);
+    setCloudError(null);
 
     (async () => {
       try {
@@ -161,28 +208,72 @@ export default function App() {
         ]);
         if (cancelled) return;
 
+        let effectiveSettings = settings;
         if (cloudSettings) {
+          effectiveSettings = cloudSettings;
           setSettings(cloudSettings);
           saveLocalSettings(cloudSettings);
+        } else {
+          await saveCloudSettings(user.uid, effectiveSettings);
         }
 
         const localRecs = loadLocalRecords();
         const merged: Record<string, DailyCountRecord> = { ...localRecs };
+        const nextCloudKeys = new Set<string>(Object.keys(cloudRecords));
+        const nextCloudUpdated: Record<string, number> = {};
+        const toUpload: DailyCountRecord[] = [];
+
         for (const [k, cloudRec] of Object.entries(cloudRecords)) {
+          const cloudMs = cloudRec.updatedAtMs ?? 0;
+          nextCloudUpdated[k] = cloudMs;
           const localRec = localRecs[k];
-          if (!localRec || (cloudRec.updatedAtMs ?? 0) >= (localRec.updatedAtMs ?? 0)) {
+          if (!localRec || cloudMs >= (localRec.updatedAtMs ?? 0)) {
             merged[k] = cloudRec;
+          } else {
+            toUpload.push(localRec);
           }
         }
-        setCloudKeys(new Set(Object.keys(cloudRecords)));
+
+        // Also upload any device-only records created before sign-in
+        for (const [k, localRec] of Object.entries(localRecs)) {
+          if (!nextCloudKeys.has(k)) {
+            toUpload.push(localRec);
+          }
+        }
+
+        for (const rec of toUpload) {
+          try {
+            const savedCloud = await saveCloudRecord(user.uid, rec, effectiveSettings.items);
+            merged[rec.dateKey] = savedCloud;
+            nextCloudKeys.add(rec.dateKey);
+            nextCloudUpdated[rec.dateKey] = savedCloud.updatedAtMs;
+            pendingCloudRef.current.delete(rec.dateKey);
+          } catch {
+            pendingCloudRef.current.set(rec.dateKey, rec);
+          }
+        }
+
+        if (cancelled) return;
+
+        saveLocalRecordsBatch(merged);
+        setCloudKeys(nextCloudKeys);
+        setCloudUpdatedAtMap(nextCloudUpdated);
+        setPendingSyncCount(pendingCloudRef.current.size);
         setRecords(merged);
+        setLastSyncedAt(Date.now());
 
         if (merged[selectedDate] && !pendingCloudRef.current.has(selectedDate)) {
           setDraft(merged[selectedDate]);
         }
-      } catch {
+
+        if (toUpload.length > 0 && pendingCloudRef.current.size === 0) {
+          showToast(`Cloud synced · backed up ${toUpload.length} ${toUpload.length === 1 ? 'day' : 'days'}`);
+        }
+      } catch (error) {
         if (!cancelled) {
-          showToast('Could not sync cloud data — using device copy');
+          const msg = getReadableCloudError(error);
+          setCloudError(msg);
+          showToast(msg, 5000);
         }
       } finally {
         if (!cancelled) {
@@ -215,20 +306,27 @@ export default function App() {
           if (current && (current.updatedAtMs ?? 0) > (rec.updatedAtMs ?? 0)) {
             return prev;
           }
-          return { ...prev, [dateKey]: savedCloud };
+          const updated = { ...prev, [dateKey]: savedCloud };
+          saveLocalRecord(savedCloud);
+          return updated;
         });
         setCloudKeys((prev) => {
           const next = new Set(prev);
           next.add(dateKey);
           return next;
         });
-      } catch {
-        // Re-queue failed write so it can retry on next edit or manual sync
+        setCloudUpdatedAtMap((prev) => ({ ...prev, [dateKey]: savedCloud.updatedAtMs }));
+        setCloudError(null);
+        setLastSyncedAt(Date.now());
+      } catch (error) {
+        // Re-queue failed write so it retries on next edit or manual Backup Now
         if (!pendingCloudRef.current.has(dateKey)) {
           pendingCloudRef.current.set(dateKey, rec);
         }
+        setCloudError(getReadableCloudError(error));
       }
     }
+    setPendingSyncCount(pendingCloudRef.current.size);
   }, [user, isOnline, settings.items]);
 
   // Flush pending cloud writes when coming back online or hiding page
@@ -293,8 +391,19 @@ export default function App() {
 
   const localUnsyncedCount = useMemo(() => {
     if (!user) return 0;
-    return Object.keys(records).filter((k) => !cloudKeys.has(k)).length;
-  }, [user, records, cloudKeys]);
+    const keys = new Set<string>(Object.keys(records));
+    pendingCloudRef.current.forEach((_, k) => keys.add(k));
+    let count = 0;
+    keys.forEach((k) => {
+      const rec = records[k];
+      if (!cloudKeys.has(k)) {
+        count += 1;
+      } else if (rec && (rec.updatedAtMs ?? 0) > (cloudUpdatedAtMap[k] ?? 0)) {
+        count += 1;
+      }
+    });
+    return Math.max(count, pendingSyncCount);
+  }, [user, records, cloudKeys, cloudUpdatedAtMap, pendingSyncCount]);
 
   // Immediately save any edit to device storage and queue debounced cloud sync
   const persistRecord = useCallback(
@@ -313,14 +422,17 @@ export default function App() {
       const nextLocal = saveLocalRecord(toSave);
       setRecords((prev) => ({ ...prev, ...nextLocal, [selectedDate]: toSave }));
 
-      if (user && isOnline) {
+      if (user) {
         pendingCloudRef.current.set(selectedDate, toSave);
-        if (flushTimerRef.current !== null) {
-          window.clearTimeout(flushTimerRef.current);
+        setPendingSyncCount(pendingCloudRef.current.size);
+        if (isOnline) {
+          if (flushTimerRef.current !== null) {
+            window.clearTimeout(flushTimerRef.current);
+          }
+          flushTimerRef.current = window.setTimeout(() => {
+            void flushPendingCloud();
+          }, 700);
         }
-        flushTimerRef.current = window.setTimeout(() => {
-          void flushPendingCloud();
-        }, 700);
       }
     },
     [selectedDate, activeCategories, user, isOnline, flushPendingCloud],
@@ -621,20 +733,6 @@ export default function App() {
     setActiveCell({ code: cleaned, field: 'order' });
   };
 
-  const handleCopyPreviousDay = () => {
-    if (!prevRecord) {
-      showToast('No previous saved day to copy');
-      return;
-    }
-    const copiedEntries = structuredClone(prevRecord.entries);
-    applyDraftUpdate((prev) => ({
-      ...prev,
-      entries: copiedEntries,
-      grandTotal: computeGrandTotal(copiedEntries, activeCategories, prev.stockIn),
-    }));
-    showToast(`Copied counts from ${formatShortDate(prevRecord.dateKey)}`);
-  };
-
   const handleDeleteDate = async (dateKey: string) => {
     pendingCloudRef.current.delete(dateKey);
     const nextLocal = deleteLocalRecord(dateKey);
@@ -672,19 +770,60 @@ export default function App() {
   };
 
   const handleSignIn = async () => {
+    if (isSigningIn) return;
+    if (isEmbeddedWebView()) {
+      const msg =
+        'Google blocks sign-in inside the APK. Open the web app in Chrome (Add to Home Screen) to use Cloud Backup.';
+      setCloudError(msg);
+      showToast(msg, 6000);
+      return;
+    }
+
+    setIsSigningIn(true);
+    setCloudError(null);
     try {
       await signInWithPopup(auth, googleProvider);
       showToast('Signed in with Google');
     } catch (error) {
-      const code = (error as { code?: string })?.code;
-      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
-        showToast('Sign-in failed — please try again');
+      const code = (error as { code?: string })?.code ?? '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectError) {
+          const msg = getReadableAuthError(redirectError);
+          if (msg) {
+            setCloudError(msg);
+            showToast(msg, 5500);
+          }
+        }
+      } else {
+        const msg = getReadableAuthError(error);
+        if (msg) {
+          setCloudError(msg);
+          showToast(msg, 5500);
+        }
       }
+    } finally {
+      setIsSigningIn(false);
     }
   };
 
   const handleSignOut = async () => {
     try {
+      if (flushTimerRef.current !== null) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+      pendingCloudRef.current.clear();
+      setPendingSyncCount(0);
+      setCloudKeys(new Set());
+      setCloudUpdatedAtMap({});
+      setCloudError(null);
+      setLastSyncedAt(null);
       await signOut(auth);
       showToast('Signed out');
     } catch {
@@ -693,20 +832,89 @@ export default function App() {
   };
 
   const handleSyncLocalToCloud = async () => {
-    if (!user || !isOnline) return;
+    if (!user) {
+      await handleSignIn();
+      return;
+    }
+    if (!isOnline) {
+      const msg = 'No internet connection — cannot backup right now.';
+      setCloudError(msg);
+      showToast(msg, 4500);
+      return;
+    }
+
     setIsSaving(true);
+    setCloudError(null);
     try {
-      const keysToUpload = Object.keys(records).filter((k) => !cloudKeys.has(k));
-      const uploaded = new Set(cloudKeys);
-      for (const key of keysToUpload) {
-        await saveCloudRecord(user.uid, records[key], settings.items);
-        uploaded.add(key);
+      await ensureUserProfile(user);
+
+      // Build complete map of local records including latest active draft
+      const candidateMap: Record<string, DailyCountRecord> = { ...records };
+      const currentDraft = draftRef.current;
+      const draftHasData =
+        currentDraft.grandTotal > 0 ||
+        currentDraft.odItems.length > 0 ||
+        (currentDraft.stockIn?.length ?? 0) > 0 ||
+        currentDraft.notes.trim().length > 0;
+      if (draftHasData || candidateMap[currentDraft.dateKey]) {
+        candidateMap[currentDraft.dateKey] = currentDraft;
       }
+      pendingCloudRef.current.forEach((rec, key) => {
+        candidateMap[key] = rec;
+      });
+
+      const keysToUpload = Object.keys(candidateMap).filter((k) => {
+        if (pendingCloudRef.current.has(k)) return true;
+        if (!cloudKeys.has(k)) return true;
+        return (candidateMap[k].updatedAtMs ?? 0) > (cloudUpdatedAtMap[k] ?? 0);
+      });
+
+      const uploadedKeys = new Set(cloudKeys);
+      const updatedMap: Record<string, number> = { ...cloudUpdatedAtMap };
+      const updatedRecords: Record<string, DailyCountRecord> = { ...records };
+
+      for (const key of keysToUpload) {
+        const savedCloud = await saveCloudRecord(user.uid, candidateMap[key], settings.items);
+        uploadedKeys.add(key);
+        updatedMap[key] = savedCloud.updatedAtMs;
+        updatedRecords[key] = savedCloud;
+        pendingCloudRef.current.delete(key);
+      }
+
       await saveCloudSettings(user.uid, settings);
-      setCloudKeys(uploaded);
-      showToast(`Uploaded ${keysToUpload.length} ${keysToUpload.length === 1 ? 'day' : 'days'} to cloud`);
-    } catch {
-      showToast('Upload interrupted — try again');
+
+      // Also pull latest records from cloud so multi-device changes appear right away
+      const cloudRecords = await fetchCloudRecords(user.uid);
+      for (const [k, cloudRec] of Object.entries(cloudRecords)) {
+        uploadedKeys.add(k);
+        const cloudMs = cloudRec.updatedAtMs ?? 0;
+        updatedMap[k] = Math.max(updatedMap[k] ?? 0, cloudMs);
+        if (!updatedRecords[k] || cloudMs >= (updatedRecords[k].updatedAtMs ?? 0)) {
+          updatedRecords[k] = cloudRec;
+        }
+      }
+
+      saveLocalRecordsBatch(updatedRecords);
+      setRecords(updatedRecords);
+      setCloudKeys(uploadedKeys);
+      setCloudUpdatedAtMap(updatedMap);
+      setPendingSyncCount(pendingCloudRef.current.size);
+      setLastSyncedAt(Date.now());
+
+      if (updatedRecords[selectedDate] && !pendingCloudRef.current.has(selectedDate)) {
+        setDraft(updatedRecords[selectedDate]);
+      }
+
+      showToast(
+        keysToUpload.length > 0
+          ? `Backed up ${keysToUpload.length} ${keysToUpload.length === 1 ? 'day' : 'days'} to cloud`
+          : 'All days are backed up to cloud',
+      );
+    } catch (error) {
+      const msg = getReadableCloudError(error);
+      setCloudError(msg);
+      setPendingSyncCount(pendingCloudRef.current.size);
+      showToast(msg, 5500);
     } finally {
       setIsSaving(false);
     }
@@ -835,7 +1043,7 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className="no-print fixed bottom-[calc(74px+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#1E1B4B] text-white text-xs sm:text-sm font-medium shadow-lg whitespace-nowrap"
+            className="no-print fixed bottom-[calc(74px+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-32px)] px-4 py-2.5 rounded-xl bg-[#1E1B4B] text-white text-xs sm:text-sm font-medium shadow-lg text-center"
           >
             {toast}
           </div>
@@ -897,16 +1105,6 @@ export default function App() {
 
               <div className="no-print flex flex-wrap items-center gap-2">
                 <PWAInstallButton compact />
-                {prevRecord && (
-                  <button
-                    type="button"
-                    onClick={handleCopyPreviousDay}
-                    className="min-h-[40px] px-3.5 rounded-xl border border-[#E9E5F5] bg-white text-xs font-semibold text-[#1E1B4B] hover:bg-[#FAFAFF] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Copy Prev</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => setTab('od')}
@@ -948,16 +1146,17 @@ export default function App() {
                         <button
                           type="button"
                           role="menuitem"
+                          disabled={isSigningIn}
                           onClick={() => {
                             setMenuOpen(false);
                             void handleSignIn();
                           }}
-                          className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left flex items-center gap-3 hover:bg-[#FAFAFF] transition-colors cursor-pointer"
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left flex items-center gap-3 hover:bg-[#FAFAFF] disabled:opacity-60 transition-colors cursor-pointer"
                         >
                           <CloudUpload className="w-4 h-4 text-[#6D28D9] shrink-0" />
                           <div className="min-w-0">
                             <div className="text-sm font-bold text-[#1E1B4B] leading-tight">
-                              Backup to cloud
+                              {isSigningIn ? 'Signing in...' : 'Backup to cloud'}
                             </div>
                             <div className="text-[11px] text-[#5B5675] leading-tight mt-0.5">
                               Sign in with Google
@@ -974,23 +1173,25 @@ export default function App() {
                               {user.email}
                             </div>
                           </div>
-                          {localUnsyncedCount > 0 && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              disabled={!isOnline || isSaving}
-                              onClick={() => {
-                                setMenuOpen(false);
-                                void handleSyncLocalToCloud();
-                              }}
-                              className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left flex items-center gap-3 hover:bg-[#FAFAFF] disabled:opacity-50 transition-colors cursor-pointer"
-                            >
-                              <Cloud className="w-4 h-4 text-[#6D28D9] shrink-0" />
-                              <span className="text-sm font-semibold text-[#1E1B4B]">
-                                Sync {localUnsyncedCount} saved {localUnsyncedCount === 1 ? 'day' : 'days'}
-                              </span>
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={isSaving}
+                            onClick={() => {
+                              setMenuOpen(false);
+                              void handleSyncLocalToCloud();
+                            }}
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left flex items-center gap-3 hover:bg-[#F5F3FF] disabled:opacity-50 transition-colors cursor-pointer"
+                          >
+                            <Cloud className="w-4 h-4 text-[#6D28D9] shrink-0" />
+                            <span className="text-sm font-semibold text-[#1E1B4B]">
+                              {isSaving
+                                ? 'Backing up...'
+                                : localUnsyncedCount > 0
+                                  ? `Backup ${localUnsyncedCount} ${localUnsyncedCount === 1 ? 'day' : 'days'}`
+                                  : 'Backup now'}
+                            </span>
+                          </button>
                           <button
                             type="button"
                             role="menuitem"
@@ -1111,6 +1312,9 @@ export default function App() {
             settings={settings}
             localUnsyncedCount={localUnsyncedCount}
             isSyncing={isSaving}
+            isSigningIn={isSigningIn}
+            lastSyncedAt={lastSyncedAt}
+            cloudError={cloudError}
             onSaveSettings={(next) => void handleSaveSettings(next)}
             onSignIn={() => void handleSignIn()}
             onSignOut={() => void handleSignOut()}

@@ -27,6 +27,9 @@ interface SettingsViewProps {
   settings: CategorySettingsData;
   localUnsyncedCount: number;
   isSyncing: boolean;
+  isSigningIn: boolean;
+  lastSyncedAt: number | null;
+  cloudError: string | null;
   onSaveSettings: (next: CategorySettingsData) => void;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -38,6 +41,9 @@ export function SettingsView({
   settings,
   localUnsyncedCount,
   isSyncing,
+  isSigningIn,
+  lastSyncedAt,
+  cloudError,
   onSaveSettings,
   onSignIn,
   onSignOut,
@@ -252,13 +258,22 @@ export function SettingsView({
         <section className="bg-white border border-[#E9E5F5] rounded-2xl p-5">
           <h2 className="text-base font-semibold text-[#1E1B4B] mb-1">Cloud Backup &amp; Sync</h2>
           {user ? (
-            <div className="space-y-4 mt-3">
+            <div className="space-y-3 mt-3">
               <div className="flex items-center justify-between gap-3 py-2 border-y border-[#E9E5F5]">
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-[#1E1B4B] truncate">
                     {user.displayName || 'Signed in'}
                   </div>
                   <div className="text-xs text-[#5B5675] truncate">{user.email}</div>
+                  {lastSyncedAt && (
+                    <div className="text-[11px] text-[#6D28D9] font-medium mt-0.5">
+                      Last synced{' '}
+                      {new Date(lastSyncedAt).toLocaleTimeString('en-IN', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -269,20 +284,25 @@ export function SettingsView({
                   <span>Sign Out</span>
                 </button>
               </div>
-              {localUnsyncedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onSyncLocalToCloud}
-                  disabled={isSyncing}
-                  className="w-full min-h-[44px] rounded-xl bg-[#F5F3FF] border border-[#DDD6FE] text-[#6D28D9] text-sm font-semibold hover:bg-[#EDE9FE] inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <CloudUpload className="w-4 h-4" />
-                  <span>
-                    {isSyncing
-                      ? 'Syncing...'
-                      : `Upload ${localUnsyncedCount} Local ${localUnsyncedCount === 1 ? 'Day' : 'Days'}`}
-                  </span>
-                </button>
+              <button
+                type="button"
+                onClick={onSyncLocalToCloud}
+                disabled={isSyncing}
+                className="w-full min-h-[44px] rounded-xl bg-[#6D28D9] text-white text-sm font-semibold hover:bg-[#5B21B6] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <CloudUpload className="w-4 h-4" />
+                <span>
+                  {isSyncing
+                    ? 'Backing up...'
+                    : localUnsyncedCount > 0
+                      ? `Backup ${localUnsyncedCount} ${localUnsyncedCount === 1 ? 'Day' : 'Days'} Now`
+                      : 'Backup Now'}
+                </span>
+              </button>
+              {cloudError && (
+                <p className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-xl px-3 py-2 leading-relaxed">
+                  {cloudError}
+                </p>
               )}
             </div>
           ) : (
@@ -293,11 +313,17 @@ export function SettingsView({
               <button
                 type="button"
                 onClick={onSignIn}
-                className="w-full min-h-[46px] rounded-xl bg-[#1E1B4B] text-white text-sm font-semibold hover:bg-[#312E81] inline-flex items-center justify-center gap-2 cursor-pointer"
+                disabled={isSigningIn}
+                className="w-full min-h-[46px] rounded-xl bg-[#6D28D9] text-white text-sm font-semibold hover:bg-[#5B21B6] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <LogIn className="w-4 h-4" />
-                <span>Sign in with Google</span>
+                <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
               </button>
+              {cloudError && (
+                <p className="mt-3 text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-xl px-3 py-2 leading-relaxed">
+                  {cloudError}
+                </p>
+              )}
             </>
           )}
         </section>

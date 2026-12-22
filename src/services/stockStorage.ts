@@ -130,7 +130,10 @@ export function saveLocalRecord(record: DailyCountRecord): Record<string, DailyC
     entries: sanitizeEntries(record.entries),
     odItems: sanitizeOdItems(record.odItems),
     stockIn: sanitizeStockIn(Array.isArray(record.stockIn) ? record.stockIn : []),
-    updatedAtMs: Date.now(),
+    updatedAtMs:
+      typeof record.updatedAtMs === 'number' && Number.isFinite(record.updatedAtMs) && record.updatedAtMs > 0
+        ? record.updatedAtMs
+        : Date.now(),
   };
   try {
     localStorage.setItem(LOCAL_RECORDS_KEY, JSON.stringify(all));
@@ -138,6 +141,29 @@ export function saveLocalRecord(record: DailyCountRecord): Record<string, DailyC
     // Storage quota or unavailable
   }
   return all;
+}
+
+export function saveLocalRecordsBatch(records: Record<string, DailyCountRecord>): void {
+  const cleaned: Record<string, DailyCountRecord> = {};
+  for (const [key, record] of Object.entries(records)) {
+    if (!LIMITS.DATE_KEY_REGEX.test(key)) continue;
+    cleaned[key] = {
+      ...record,
+      dateKey: key,
+      entries: sanitizeEntries(record.entries ?? {}),
+      odItems: sanitizeOdItems(Array.isArray(record.odItems) ? record.odItems : []),
+      stockIn: sanitizeStockIn(Array.isArray(record.stockIn) ? record.stockIn : []),
+      updatedAtMs:
+        typeof record.updatedAtMs === 'number' && Number.isFinite(record.updatedAtMs)
+          ? record.updatedAtMs
+          : 0,
+    };
+  }
+  try {
+    localStorage.setItem(LOCAL_RECORDS_KEY, JSON.stringify(cleaned));
+  } catch {
+    // Storage quota or unavailable
+  }
 }
 
 export function deleteLocalRecord(dateKey: string): Record<string, DailyCountRecord> {
@@ -267,7 +293,7 @@ export async function fetchCloudRecords(uid: string): Promise<Record<string, Dai
       const d = docSnap.data();
       const dateKey = String(d.dateKey ?? docSnap.id);
       if (!LIMITS.DATE_KEY_REGEX.test(dateKey)) return;
-      const updatedTs = d.updatedAt instanceof Timestamp ? d.updatedAt.toMillis() : Date.now();
+      const updatedTs = d.updatedAt instanceof Timestamp ? d.updatedAt.toMillis() : 0;
       records[dateKey] = {
         dateKey,
         dayLabel: String(d.dayLabel ?? getWeekdayName(dateKey)).slice(0, LIMITS.DAY_LABEL_MAX),
