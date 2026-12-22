@@ -49,6 +49,34 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Apply custom Taqwa Stock app icon to Android APK
+        run: |
+          if ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+          fi
+          SRC="public/pwa-512x512.png"
+          RES="android/app/src/main/res"
+          generate_icon() {
+            local folder="$1"
+            local size="$2"
+            local fg_size="$3"
+            mkdir -p "$RES/$folder"
+            convert "$SRC" -resize "${size}x${size}!" "$RES/$folder/ic_launcher.png"
+            convert "$SRC" -resize "${size}x${size}!" "$RES/$folder/ic_launcher_round.png"
+            convert "$SRC" -resize "${fg_size}x${fg_size}!" "$RES/$folder/ic_launcher_foreground.png"
+          }
+          generate_icon "mipmap-mdpi" 48 108
+          generate_icon "mipmap-hdpi" 72 162
+          generate_icon "mipmap-xhdpi" 96 216
+          generate_icon "mipmap-xxhdpi" 144 324
+          generate_icon "mipmap-xxxhdpi" 192 432
+          cat > "$RES/values/ic_launcher_background.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#6D28D9</color>
+          </resources>
+          EOF
+
       - name: Configure safe-area status bar and navigation bar (no overlap)
         run: |
           node -e '
