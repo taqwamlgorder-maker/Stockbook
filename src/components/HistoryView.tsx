@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CalendarDays, ChevronRight, Search, Share2, Trash2 } from 'lucide-react';
 import type { CategoryItem, DailyCountRecord } from '../types/stock';
-import { computeStockInTotals, formatShortDate } from '../utils/expression';
+import { computeColumnTotals, computeStockInTotals, formatShortDate } from '../utils/expression';
 
 interface HistoryViewProps {
   records: Record<string, DailyCountRecord>;
@@ -84,9 +84,12 @@ export function HistoryView({
           {filteredList.map((rec) => {
             const fullIdx = sortedList.findIndex((item) => item.dateKey === rec.dateKey);
             const prevRec = fullIdx >= 0 && fullIdx + 1 < sortedList.length ? sortedList[fullIdx + 1] : null;
+            const recTotal = computeColumnTotals(rec.entries, activeCategories).total;
             const recInTotal = computeStockInTotals(rec.stockIn).total;
-            const recCountWithoutIn = rec.grandTotal - recInTotal;
-            const delta = prevRec ? recCountWithoutIn - prevRec.grandTotal : null;
+            const prevTotal = prevRec
+              ? computeColumnTotals(prevRec.entries, activeCategories).total
+              : null;
+            const sold = prevTotal !== null ? (prevTotal + recInTotal) - recTotal : null;
 
             return (
               <div
@@ -125,18 +128,15 @@ export function HistoryView({
                       )}
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-[#5B5675]">
-                      {(() => {
-                        const inByCode = computeStockInTotals(rec.stockIn).byCode;
-                        return activeCategories.map((cat) => {
-                          const val = (rec.entries[cat.code]?.total ?? 0) + (inByCode[cat.code] ?? 0);
-                          return (
-                            <span key={cat.code}>
-                              <span className="text-[#6B7280]">{cat.code}</span>{' '}
-                              <span className="text-[#1E1B4B] font-semibold">{val}</span>
-                            </span>
-                          );
-                        });
-                      })()}
+                      {activeCategories.map((cat) => {
+                        const val = rec.entries[cat.code]?.total ?? 0;
+                        return (
+                          <span key={cat.code}>
+                            <span className="text-[#6B7280]">{cat.code}</span>{' '}
+                            <span className="text-[#1E1B4B] font-semibold">{val}</span>
+                          </span>
+                        );
+                      })}
                     </div>
                     {rec.notes && (
                       <p className="mt-1.5 text-xs text-[#5B5675] truncate">{rec.notes}</p>
@@ -145,24 +145,21 @@ export function HistoryView({
 
                   <div className="text-right shrink-0">
                     <div className="font-mono tabular-nums text-xl font-bold text-[#1E1B4B]">
-                      {rec.grandTotal}
+                      {recTotal}
                     </div>
-                    {delta !== null && (() => {
-                      const sold = -delta;
-                      return (
-                        <div
-                          className={`font-mono tabular-nums text-xs font-bold ${
-                            sold === 0
-                              ? 'text-[#5B5675]'
-                              : sold > 0
-                                ? 'text-[#7C3AED]'
-                                : 'text-[#047857]'
-                          }`}
-                        >
-                          {sold === 0 ? 'Same' : sold > 0 ? `Sell ${sold}` : `+${Math.abs(sold)}`}
-                        </div>
-                      );
-                    })()}
+                    {sold !== null && (
+                      <div
+                        className={`font-mono tabular-nums text-xs font-bold ${
+                          sold === 0
+                            ? 'text-[#5B5675]'
+                            : sold > 0
+                              ? 'text-[#7C3AED]'
+                              : 'text-[#047857]'
+                        }`}
+                      >
+                        {sold === 0 ? 'Same' : sold > 0 ? `Sell ${sold}` : `+${Math.abs(sold)}`}
+                      </div>
+                    )}
                   </div>
                 </div>
 

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Check, Plus, Trash2 } from 'lucide-react';
-import { LIMITS, type CategoryItem, type OdItem } from '../types/stock';
+import { DEFAULT_ORDER_CODES, LIMITS, type CategoryItem, type OdItem } from '../types/stock';
 import { normalizeCategoryCode } from '../utils/expression';
 
 interface OdChecklistProps {
@@ -74,8 +74,10 @@ export function OdChecklist({ items, categories, onChange }: OdChecklistProps) {
           className="min-h-[44px] px-3 rounded-xl border border-[#E9E5F5] bg-[#FAFAFF] text-sm font-mono uppercase text-[#1E1B4B] placeholder:text-[#8A92A3] placeholder:normal-case focus:outline-none focus:bg-white focus:border-[#7C3AED]"
         />
         <datalist id="stockbook-od-codes">
-          {categories.map((c) => (
-            <option key={c.code} value={c.code} />
+          {Array.from(
+            new Set([...DEFAULT_ORDER_CODES, ...categories.map((c) => c.code)]),
+          ).map((itemCode) => (
+            <option key={itemCode} value={itemCode} />
           ))}
         </datalist>
         <input

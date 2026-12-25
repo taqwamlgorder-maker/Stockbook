@@ -52,6 +52,7 @@ import {
 } from './services/stockStorage';
 import {
   COUNT_COLUMNS,
+  DEFAULT_ORDER_CODES,
   EMPTY_ENTRY,
   LIMITS,
   type CategorySettingsData,
@@ -447,16 +448,30 @@ export default function App() {
   );
 
   const getOrderCodes = useCallback(() => {
-    const activeCodes = activeCategories.map((c) => c.code);
-    const activeCodeSet = new Set(activeCodes);
-    const extraOrderCodes: string[] = [];
+    const totals = new Map<string, number>();
     for (const item of draftRef.current.odItems) {
       const c = item.code.trim().toUpperCase();
-      if (c && !activeCodeSet.has(c) && !extraOrderCodes.includes(c)) {
-        extraOrderCodes.push(c);
-      }
+      if (!c) continue;
+      totals.set(c, (totals.get(c) ?? 0) + parseBatchExpression(item.qty).value);
     }
-    return [...activeCodes, ...extraOrderCodes];
+
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+    const addCodeOnce = (raw: string) => {
+      const c = raw.trim().toUpperCase();
+      if (!c || seen.has(c)) return;
+      seen.add(c);
+      ordered.push(c);
+    };
+
+    for (const code of DEFAULT_ORDER_CODES) addCodeOnce(code);
+    for (const cat of activeCategories) addCodeOnce(cat.code);
+    for (const code of totals.keys()) addCodeOnce(code);
+
+    return [
+      ...ordered.filter((c) => (totals.get(c) ?? 0) > 0),
+      ...ordered.filter((c) => (totals.get(c) ?? 0) <= 0),
+    ];
   }, [activeCategories]);
 
   const computeNextCell = useCallback(
@@ -718,7 +733,13 @@ export default function App() {
         (it) => it.code.trim().toUpperCase() === cleaned,
       );
       const existsInActive = activeCategories.some((c) => c.code === cleaned);
-      if (existsInOd || existsInActive || prev.odItems.length >= LIMITS.OD_ITEMS_MAX) {
+      const existsInDefault = DEFAULT_ORDER_CODES.includes(cleaned);
+      if (
+        existsInOd ||
+        existsInActive ||
+        existsInDefault ||
+        prev.odItems.length >= LIMITS.OD_ITEMS_MAX
+      ) {
         return prev;
       }
       const nextItem: OdItem = {

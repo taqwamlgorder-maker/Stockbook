@@ -89,6 +89,30 @@ export const DEFAULT_CATEGORIES: CategoryItem[] = [
   { code: 'NT', label: 'NT', active: true },
 ];
 
+export const DEFAULT_ORDER_CODES: string[] = [
+  'NS',
+  'BD',
+  'ER',
+  'TP',
+  'LFR',
+  'CH',
+  'GT',
+  'GR',
+  'MS',
+  'PS',
+  'CP',
+  'VB',
+  'BL',
+  'KC',
+  'JK',
+  'BB',
+  'BA',
+  'MT',
+  'NT',
+  'BCH',
+  'MNK',
+];
+
 export const EMPTY_ENTRY: CategoryEntry = {
   displayExpr: '',
   boxExpr: '',

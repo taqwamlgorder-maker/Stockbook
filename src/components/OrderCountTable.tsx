@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Check, Plus } from 'lucide-react';
-import { LIMITS, type CategoryItem, type OdItem } from '../types/stock';
+import { DEFAULT_ORDER_CODES, LIMITS, type CategoryItem, type OdItem } from '../types/stock';
 import { normalizeCategoryCode, parseBatchExpression } from '../utils/expression';
 
 interface OrderCountTableProps {
@@ -21,9 +21,12 @@ export function OrderCountTable({
   const [newCode, setNewCode] = useState('');
 
   const activeCategories = categories.filter((c) => c.active);
-  const activeCodes = new Set(activeCategories.map((c) => c.code));
+  const labelMap = new Map<string, string>();
+  for (const c of activeCategories) {
+    labelMap.set(c.code.trim().toUpperCase(), c.label);
+  }
 
-  // Group OD items by uppercase code so we support both main categories and extra codes
+  // Group OD items by uppercase code so we support default order codes, register categories, and custom codes
   const grouped = new Map<string, { value: number; expr: string; checked: boolean; count: number }>();
 
   for (const item of odItems) {
@@ -49,10 +52,29 @@ export function OrderCountTable({
     }
   }
 
-  const extraCodes = Array.from(grouped.keys()).filter((code) => !activeCodes.has(code));
-  const rows: { code: string; label: string; isExtra: boolean }[] = [
-    ...activeCategories.map((c) => ({ code: c.code, label: c.label, isExtra: false })),
-    ...extraCodes.map((code) => ({ code, label: code, isExtra: true })),
+  const orderedCodes: string[] = [];
+  const seen = new Set<string>();
+  const addCodeOnce = (raw: string) => {
+    const c = raw.trim().toUpperCase();
+    if (!c || seen.has(c)) return;
+    seen.add(c);
+    orderedCodes.push(c);
+  };
+
+  for (const code of DEFAULT_ORDER_CODES) addCodeOnce(code);
+  for (const cat of activeCategories) addCodeOnce(cat.code);
+  for (const code of grouped.keys()) addCodeOnce(code);
+
+  const allRows = orderedCodes.map((code) => ({
+    code,
+    label: labelMap.get(code) ?? '',
+    value: grouped.get(code)?.value ?? 0,
+  }));
+
+  // Automatically float any item code with counting entered (value > 0) to the top
+  const rows = [
+    ...allRows.filter((r) => r.value > 0),
+    ...allRows.filter((r) => r.value <= 0),
   ];
 
   const orderTotal = Array.from(grouped.values()).reduce((sum, entry) => sum + entry.value, 0);
@@ -112,26 +134,35 @@ export function OrderCountTable({
             <tbody className="divide-y divide-[#E9E5F5]">
               {rows.map((row) => {
                 const entry = grouped.get(row.code);
-                const val = entry?.value ?? 0;
+                const val = row.value;
                 const expr = entry?.expr ?? '';
                 const showBreakdown = expr && expr !== String(val) && val > 0;
                 const isChecked = Boolean(entry && entry.count > 0 && entry.checked);
 
                 return (
-                  <tr key={row.code} className="hover:bg-[#FAFBFC] transition-colors">
+                  <tr
+                    key={row.code}
+                    className={`transition-colors ${
+                      val > 0 ? 'bg-[#F5F3FF]/55 hover:bg-[#EDE9FE]/55' : 'hover:bg-[#FAFBFC]'
+                    }`}
+                  >
                     <td className="px-4 py-3.5">
                       <div className="flex items-center gap-2.5">
-                        <span className="font-mono text-2xl sm:text-3xl font-bold tracking-tight text-[#1E1B4B] leading-none">
+                        <span
+                          className={`font-mono text-2xl sm:text-3xl font-bold tracking-tight leading-none ${
+                            val > 0 ? 'text-[#4C1D95]' : 'text-[#1E1B4B]'
+                          }`}
+                        >
                           {row.code}
                         </span>
-                        {!row.isExtra && row.label && row.label !== row.code && (
+                        {row.label && row.label !== row.code && (
                           <span className="text-sm font-bold text-[#5B5675] truncate">
                             {row.label}
                           </span>
                         )}
                         {isChecked && (
                           <span
-                            className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#1E1B4B] text-white shrink-0"
+                            className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#6D28D9] text-white shrink-0"
                             aria-label="Checked"
                           >
                             <Check className="w-3 h-3" strokeWidth={3} />
@@ -153,7 +184,7 @@ export function OrderCountTable({
                       >
                         <span
                           className={`font-mono tabular-nums text-2xl sm:text-3xl font-bold leading-none ${
-                            val > 0 ? 'text-[#1E1B4B]' : 'text-[#CBD5E1]'
+                            val > 0 ? 'text-[#6D28D9]' : 'text-[#CBD5E1]'
                           }`}
                         >
                           {val > 0 ? val : '0'}

@@ -26,6 +26,9 @@ export function RegisterTable({
   const activeCategories = categories.filter((c) => c.active);
   const colTotals = computeColumnTotals(record.entries, activeCategories);
   const stockInTotals = computeStockInTotals(record.stockIn);
+  const prevGrandCount = prevRecord
+    ? computeColumnTotals(prevRecord.entries, activeCategories).total
+    : 0;
 
   const hasRowCount = (entry: CategoryEntry) =>
     entry.total > 0 ||
@@ -143,12 +146,11 @@ export function RegisterTable({
             {activeCategories.map((cat) => {
               const entry = record.entries[cat.code] ?? EMPTY_ENTRY;
               const prevEntryTotal = prevRecord?.entries[cat.code]?.total;
-              const prevInQty = prevRecord ? computeStockInTotals(prevRecord.stockIn).byCode[cat.code] ?? 0 : 0;
               const inQty = stockInTotals.byCode[cat.code] ?? 0;
-              const rowTotal = entry.total + inQty;
+              const rowTotal = entry.total;
               const hasPrev = prevRecord && typeof prevEntryTotal === 'number';
               const hasToday = hasRowCount(entry);
-              const sold = hasPrev ? (prevEntryTotal + prevInQty) - entry.total : 0;
+              const sold = hasPrev ? (prevEntryTotal + inQty) - entry.total : 0;
 
               return (
                 <tr key={cat.code} className="group hover:bg-[#FAFBFD] transition-colors">
@@ -250,13 +252,13 @@ export function RegisterTable({
                 {stockInTotals.total > 0 ? `+${stockInTotals.total}` : '0'}
               </td>
               <td className="text-right px-4 py-4 text-2xl sm:text-3xl font-bold text-[#6D28D9] bg-[#F5F3FF] whitespace-nowrap">
-                {colTotals.total + stockInTotals.total}
+                {colTotals.total}
               </td>
               {prevRecord && (() => {
                 const todayHasAny = activeCategories.some((cat) =>
                   hasRowCount(record.entries[cat.code] ?? EMPTY_ENTRY),
                 );
-                const grandSold = prevRecord.grandTotal - colTotals.total;
+                const grandSold = (prevGrandCount + stockInTotals.total) - colTotals.total;
                 return (
                   <td
                     className={`text-right px-3 py-4 text-lg sm:text-xl font-bold whitespace-nowrap ${
@@ -287,7 +289,7 @@ export function RegisterTable({
       {prevRecord && (
         <div className="px-4 py-2.5 border-t border-[#E9E5F5] flex justify-end text-sm font-bold text-[#5B5675]">
           <span className="font-mono tabular-nums">
-            Previous ({prevRecord.dateKey.slice(5)}): {prevRecord.grandTotal}
+            Previous ({prevRecord.dateKey.slice(5)}): {prevGrandCount}
           </span>
         </div>
       )}

@@ -55,7 +55,7 @@ export function computeEntryWithField(
 export function computeGrandTotal(
   entries: Record<string, CategoryEntry>,
   categories: CategoryItem[],
-  stockIn?: StockInItem[],
+  _stockIn?: StockInItem[],
 ): number {
   const codes = new Set<string>([
     ...categories.filter((c) => c.active).map((c) => c.code),
@@ -68,8 +68,6 @@ export function computeGrandTotal(
       total += Number(e.total) || 0;
     }
   }
-  const stockInTotals = computeStockInTotals(stockIn);
-  total += stockInTotals.total;
   return Math.min(Math.max(0, Math.round(total)), LIMITS.GRAND_TOTAL_MAX);
 }
 
@@ -183,17 +181,17 @@ export function buildSummaryText(
   for (const cat of active) {
     const e = record.entries[cat.code] ?? EMPTY_ENTRY;
     const prevTotal = prevRecord?.entries[cat.code]?.total;
-    const prevIn = prevRecord ? computeStockInTotals(prevRecord.stockIn).byCode[cat.code] ?? 0 : 0;
     const inQty = stockInTotals.byCode[cat.code] ?? 0;
-    const rowTotal = e.total + inQty;
-    const prevRowTotal = prevRecord && typeof prevTotal === 'number' ? prevTotal + prevIn : null;
+    const rowTotal = e.total;
+    const expectedTotal = prevRecord && typeof prevTotal === 'number' ? prevTotal + inQty : null;
+    const sold = expectedTotal !== null ? expectedTotal - e.total : null;
     const diffText =
-      prevRowTotal !== null
-        ? prevRowTotal - e.total === 0
+      sold !== null
+        ? sold === 0
           ? ' (=)'
-          : prevRowTotal - e.total > 0
-            ? ` (Sell ${prevRowTotal - e.total})`
-            : ` (+${e.total - prevRowTotal})`
+          : sold > 0
+            ? ` (Sell ${sold})`
+            : ` (+${Math.abs(sold)})`
         : '';
     const parts: string[] = [];
     if (e.display > 0) parts.push(`Disp ${e.display}`);
@@ -208,7 +206,7 @@ export function buildSummaryText(
   }
 
   lines.push('');
-  const grandTotal = computeGrandTotal(record.entries, active, record.stockIn);
+  const grandTotal = computeGrandTotal(record.entries, active);
   lines.push(`*Total: ${grandTotal}*`);
 
   if (record.stockIn && record.stockIn.length > 0) {
@@ -259,7 +257,7 @@ export function buildCsvContent(record: DailyCountRecord, categories: CategoryIt
         e.repair,
         e.repairExpr,
         stockInTotals.byCode[cat.code] ?? 0,
-        e.total + (stockInTotals.byCode[cat.code] ?? 0),
+        e.total,
       ]
         .map(escape)
         .join(',');
